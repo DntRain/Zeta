@@ -170,6 +170,7 @@ export interface ThemeConfig {
   border_color: string;
   border_width: number;
   border_radius: number;
+  shadow: boolean;
   padding_x: number;
   padding_y: number;
   item_gap: number;

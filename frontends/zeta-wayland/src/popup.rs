@@ -31,6 +31,7 @@ const DEFAULT_SCALE_120: u32 = 160; // 1.333x fallback, immediately replaced by 
 const SHADOW_PAD_X: f64 = 10.0;
 const SHADOW_PAD_TOP: f64 = 6.0;
 const SHADOW_PAD_BOTTOM: f64 = 12.0;
+const FLAT_PAD: f64 = 1.0;
 const ICON_BOX: f64 = 20.0;
 const KEYCAP_H: f64 = 20.0;
 const ARROW_W: f64 = 14.0;
@@ -754,26 +755,28 @@ fn draw_macos_panel(
     theme: &ThemeConfig,
     accent: AccentKind,
 ) -> Result<()> {
-    let radius = theme.border_radius.clamp(8.0, 14.0);
+    let radius = theme.border_radius.clamp(0.0, 20.0);
     let bg = theme.bg_rgba();
     let light = is_light_bg(bg);
 
-    // 1. Soft macOS NSPanel ambient + drop shadow
-    for (spread, dy, alpha) in [
-        (5.5, 4.5, if light { 0.035 } else { 0.12 }),
-        (3.0, 2.5, if light { 0.055 } else { 0.18 }),
-        (1.0, 1.0, if light { 0.075 } else { 0.24 }),
-    ] {
-        draw_rounded_rect(
-            cr,
-            px - spread,
-            py - spread * 0.4 + dy,
-            pw + spread * 2.0,
-            ph + spread * 1.4,
-            radius + spread * 0.65,
-        );
-        cr.set_source_rgba(0.0, 0.0, 0.0, alpha);
-        cr.fill()?;
+    // 1. Soft macOS NSPanel ambient + drop shadow (optional via `theme.shadow`)
+    if theme.shadow {
+        for (spread, dy, alpha) in [
+            (5.5, 4.5, if light { 0.035 } else { 0.12 }),
+            (3.0, 2.5, if light { 0.055 } else { 0.18 }),
+            (1.0, 1.0, if light { 0.075 } else { 0.24 }),
+        ] {
+            draw_rounded_rect(
+                cr,
+                px - spread,
+                py - spread * 0.4 + dy,
+                pw + spread * 2.0,
+                ph + spread * 1.4,
+                radius + spread * 0.65,
+            );
+            cr.set_source_rgba(0.0, 0.0, 0.0, alpha);
+            cr.fill()?;
+        }
     }
 
     // 2. Main clean macOS panel fill
@@ -794,7 +797,7 @@ fn draw_macos_panel(
         py + 0.5,
         pw - 1.0,
         ph - 1.0,
-        (radius - 0.5).max(6.0),
+        (radius - 0.5).max(0.0),
     );
     set_rgba(cr, border_col);
     cr.set_line_width(bw);
@@ -839,10 +842,15 @@ pub fn render_capsule_argb(
     let ref_baseline = ref_lay.baseline() as f64 / pango::SCALE as f64;
 
     // Exact 1:1 macOS concentric ratios:
-    // outer radius R_outer = theme.border_radius (11px), uniform inset = 4px -> inner pill R_inner = 7px!
+    // outer radius R_outer = theme.border_radius (default 11px), uniform inset = 4px -> inner pill R_inner = 7px!
+    // Smaller custom radii scale smoothly down to 0px instead of being clamped to 8px.
     let inset = theme.padding_y.clamp(3.5, 6.0);
-    let outer_radius = theme.border_radius.clamp(8.0, 14.0);
-    let inner_radius = (outer_radius - inset).max(5.0);
+    let outer_radius = theme.border_radius.clamp(0.0, 20.0);
+    let inner_radius = if outer_radius <= 0.0 {
+        0.0
+    } else {
+        (outer_radius - inset).max((outer_radius * 0.5).min(5.0))
+    };
 
     // Exact macOS pill height (~28px inside ~36px outer bar -> 28/36 = 0.78 ratio!)
     let pill_h = (ref_h + 6.0).max(28.0).round();
@@ -950,8 +958,13 @@ pub fn render_capsule_argb(
         }
     };
 
-    let logical_w = (panel_w + SHADOW_PAD_X * 2.0).ceil() as i32;
-    let logical_h = (panel_h + SHADOW_PAD_TOP + SHADOW_PAD_BOTTOM).ceil() as i32;
+    let (pad_x, pad_top, pad_bottom) = if theme.shadow {
+        (SHADOW_PAD_X, SHADOW_PAD_TOP, SHADOW_PAD_BOTTOM)
+    } else {
+        (FLAT_PAD, FLAT_PAD, FLAT_PAD)
+    };
+    let logical_w = (panel_w + pad_x * 2.0).ceil() as i32;
+    let logical_h = (panel_h + pad_top + pad_bottom).ceil() as i32;
 
     // Render crisp 1:1 physical-pixel ARGB8888 surface at exact fractional scale
     let phys_w = ((logical_w as f64) * scale_f).ceil().max(1.0) as i32;
@@ -965,8 +978,8 @@ pub fn render_capsule_argb(
         cr.paint()?;
         cr.set_operator(cairo::Operator::Over);
 
-        let px = SHADOW_PAD_X;
-        let py = SHADOW_PAD_TOP;
+        let px = pad_x;
+        let py = pad_top;
         let light = is_light_bg(theme.bg_rgba());
 
         let panel_accent = match content {
@@ -1305,6 +1318,40 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn flat_theme_disables_shadow_and_supports_small_radius() {
+        let mut shadowed = ThemeConfig::preset("tokyo-night");
+        shadowed.border_radius = 10.0;
+        shadowed.shadow = true;
+
+        let mut flat = shadowed.clone();
+        flat.border_radius = 4.0;
+        flat.shadow = false;
+
+        let content = PopupContent::Segments {
+            icon: BadgeIcon::Stream,
+            accent: AccentKind::Normal,
+            segments: vec![CapsuleSegment::Text {
+                text: "测试".into(),
+                muted: false,
+                bold: true,
+                strike: false,
+                accent: None,
+            }],
+        };
+
+        let (sw, sh, _, _, _) = render_capsule_argb(&shadowed, &content, 120).unwrap();
+        let (fw, fh, fpw, _, fbytes) = render_capsule_argb(&flat, &content, 120).unwrap();
+
+        // Removing shadow eliminates the extra transparent shadow padding around the panel.
+        assert!(fw < sw);
+        assert!(fh < sh);
+        // Corner pixel (0, 0) in the 1px outer margin remains completely transparent (no drop shadow).
+        assert_eq!(fbytes[3], 0);
+        let top_right_idx = ((fpw - 1) * 4) as usize;
+        assert_eq!(fbytes[top_right_idx + 3], 0);
     }
 
     #[test]

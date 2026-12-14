@@ -70,6 +70,8 @@ pub struct ThemeConfig {
     pub border_width: f64,
     /// Capsule corner radius in logical px.
     pub border_radius: f64,
+    /// Whether to draw the floating drop shadow around the capsule.
+    pub shadow: bool,
     /// Horizontal inner padding in logical px.
     pub padding_x: f64,
     /// Vertical inner padding in logical px.
@@ -116,6 +118,7 @@ impl ThemeConfig {
                 border_color: "#d4d4d8cc".into(),
                 border_width: 0.85,
                 border_radius: 11.0,
+                shadow: true,
                 padding_x: 4.0,
                 padding_y: 4.0,
                 item_gap: 6.0,
@@ -139,6 +142,7 @@ impl ThemeConfig {
                 border_color: "#ffffff22".into(),
                 border_width: 0.85,
                 border_radius: 11.0,
+                shadow: true,
                 padding_x: 4.0,
                 padding_y: 4.0,
                 item_gap: 6.0,
@@ -162,6 +166,7 @@ impl ThemeConfig {
                 border_color: "#bcc0ccdd".into(),
                 border_width: 1.0,
                 border_radius: 10.0,
+                shadow: true,
                 padding_x: 12.0,
                 padding_y: 6.5,
                 item_gap: 10.0,
@@ -185,6 +190,7 @@ impl ThemeConfig {
                 border_color: "#414868cc".into(),
                 border_width: 1.0,
                 border_radius: 10.0,
+                shadow: true,
                 padding_x: 12.0,
                 padding_y: 6.5,
                 item_gap: 10.0,
@@ -208,6 +214,7 @@ impl ThemeConfig {
                 border_color: "#45475acc".into(),
                 border_width: 1.0,
                 border_radius: 10.0,
+                shadow: true,
                 padding_x: 12.0,
                 padding_y: 6.5,
                 item_gap: 10.0,
@@ -333,5 +340,17 @@ accent_color = "#ff9e64"
         assert_eq!(custom.accent_color, "#ff9e64");
         // Preserves tokyo-night base background!
         assert_eq!(custom.background, "#1a1b26f0");
+        assert!(custom.shadow);
+
+        let flat = ThemeConfig::from_toml_str(
+            r##"
+preset = "tokyo-night"
+border_radius = 4.0
+shadow = false
+"##,
+        )
+        .unwrap();
+        assert_eq!(flat.border_radius, 4.0);
+        assert!(!flat.shadow);
     }
 }
