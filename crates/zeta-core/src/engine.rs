@@ -97,6 +97,8 @@ pub struct ZetaEngine {
     /// Highlighted candidate index inside the open `Tab` picker (browsed without mutating the editor
     /// on every Tab press so cursor/popup never jitter; committed atomically on Space/Return/1-9/next-key).
     stream_picker_cursor: usize,
+    /// When true (`TabPickerLayout::Grid`), `Up`/`Down` navigate by 3-column rows inside the Tab picker.
+    tab_picker_grid: bool,
     manual_backspace_count: usize,
     recently_deleted: Option<DeletedCommit>,
     /// Session-lived (30m) correction cache so manual homophone fixes (`予以` -> `语义`)
@@ -164,6 +166,7 @@ impl ZetaEngine {
             last_commit: None,
             stream_picker_active: false,
             stream_picker_cursor: 0,
+            tab_picker_grid: false,
             manual_backspace_count: 0,
             recently_deleted: None,
             recent_corrections: HashMap::new(),
@@ -200,6 +203,10 @@ impl ZetaEngine {
         if !self.config.llm.semantic_verifier.enabled {
             self.pending_suggestion = None;
         }
+    }
+
+    pub fn set_tab_picker_grid(&mut self, grid: bool) {
+        self.tab_picker_grid = grid;
     }
 
     pub fn set_password_field(&mut self, is_password: bool) {
@@ -1035,13 +1042,60 @@ impl ZetaEngine {
         let cur_page = cur_idx / CANDIDATE_PAGE_SIZE;
         let total_pages = total.div_ceil(CANDIDATE_PAGE_SIZE);
 
-        if self.toggle_lang_combo.matches(event)
-            || matches!(event.keyval, keysym::DOWN | keysym::RIGHT)
-        {
+        if self.toggle_lang_combo.matches(event) || event.keyval == keysym::RIGHT {
             return self.try_cycle_stream_alternative(1);
         }
-        if matches!(event.keyval, keysym::UP | keysym::LEFT) {
+        if event.keyval == keysym::LEFT {
             return self.try_cycle_stream_alternative(-1);
+        }
+        if !self.tab_picker_grid {
+            if event.keyval == keysym::DOWN {
+                return self.try_cycle_stream_alternative(1);
+            }
+            if event.keyval == keysym::UP {
+                return self.try_cycle_stream_alternative(-1);
+            }
+        }
+        // 3×3 grid row navigation for Up/Down when TabPickerLayout::Grid is enabled
+        if event.keyval == keysym::DOWN || event.keyval == keysym::UP {
+            let page_start = cur_page * CANDIDATE_PAGE_SIZE;
+            let page_end = (page_start + CANDIDATE_PAGE_SIZE).min(total);
+            let page_len = page_end - page_start;
+            let cols = page_len.clamp(1, 3);
+            let rel = cur_idx - page_start;
+            let row = rel / cols;
+            let col = rel % cols;
+            let num_rows = page_len.div_ceil(cols);
+
+            let target_idx = if event.keyval == keysym::DOWN {
+                if total_pages == 1 && num_rows == 1 {
+                    (cur_idx + 1) % total
+                } else if row + 1 < num_rows {
+                    (page_start + (row + 1) * cols + col).min(page_end - 1)
+                } else {
+                    let next_page = (cur_page + 1) % total_pages;
+                    let next_start = next_page * CANDIDATE_PAGE_SIZE;
+                    let next_end = (next_start + CANDIDATE_PAGE_SIZE).min(total);
+                    (next_start + col).min(next_end - 1)
+                }
+            } else if total_pages == 1 && num_rows == 1 {
+                (cur_idx + total - 1) % total
+            } else if row > 0 {
+                page_start + (row - 1) * cols + col
+            } else {
+                let prev_page = if cur_page > 0 {
+                    cur_page - 1
+                } else {
+                    total_pages - 1
+                };
+                let prev_start = prev_page * CANDIDATE_PAGE_SIZE;
+                let prev_end = (prev_start + CANDIDATE_PAGE_SIZE).min(total);
+                let prev_len = prev_end - prev_start;
+                let prev_cols = prev_len.clamp(1, 3);
+                let last_row_start = prev_start + ((prev_len - 1) / prev_cols) * prev_cols;
+                (last_row_start + col).min(prev_end - 1)
+            };
+            return self.preview_stream_alternative_index(target_idx);
         }
         if matches!(event.keyval, keysym::SPACE | keysym::RETURN | keysym::KP_ENTER) {
             self.stream_picker_active = false;
@@ -3575,5 +3629,86 @@ mod tests {
         );
         apply(&mut field, sp_make, Some(' '));
         assert_eq!(field, "这个马克");
+    }
+
+    #[test]
+    fn stream_tab_picker_grid_navigation_handles_partial_rows_and_multipage() {
+        let make_engine_with_alts = |count: usize| -> ZetaEngine {
+            let mut engine = ZetaEngine::new(
+                ZetaConfig::default(),
+                Arc::new(MockPinyinEngine::default()),
+                Arc::new(MemoryStore::open_in_memory().unwrap()),
+            );
+            engine.set_tab_picker_grid(true);
+            let alts: Vec<Candidate> = (0..count)
+                .map(|i| Candidate {
+                    text: format!("词{i}"),
+                    raw_input: "ci".into(),
+                    lang: CandidateLang::Chinese,
+                    score: 1.0 - (i as f32) * 0.01,
+                    source: CandidateSource::Rime,
+                    comment: None,
+                })
+                .collect();
+            engine.last_commit = Some(LastCommit {
+                raw_input: "ci".into(),
+                committed_text: "词0".into(),
+                trailing_punct: None,
+                chosen_lang: CandidateLang::Chinese,
+                alternatives: alts,
+                alt_cursor: 0,
+                app_category: AppCategory::ChatWriting,
+                sub_mode: SubMode::BilingualAuto,
+                from_stream_replace: true,
+                timestamp: Instant::now(),
+            });
+            engine.stream_picker_active = true;
+            engine.stream_picker_cursor = 0;
+            engine
+        };
+
+        let down = KeyEvent::special(keysym::DOWN, KeyModifiers::none());
+        let up = KeyEvent::special(keysym::UP, KeyModifiers::none());
+
+        // Case 1: Single page with 5 items (row 0: [0, 1, 2], row 1: [3, 4]).
+        // Pressing Down from col 2 (idx 2) must descend to row 1's last item (idx 4), not stall at 2.
+        let mut e5 = make_engine_with_alts(5);
+        e5.stream_picker_cursor = 2;
+        let _ = e5.handle_stream_picker_key(&down);
+        assert_eq!(e5.stream_picker_cursor, 4);
+        let _ = e5.handle_stream_picker_key(&down);
+        assert_eq!(e5.stream_picker_cursor, 1);
+        let _ = e5.handle_stream_picker_key(&up);
+        assert_eq!(e5.stream_picker_cursor, 4);
+        let _ = e5.handle_stream_picker_key(&up);
+        assert_eq!(e5.stream_picker_cursor, 1);
+
+        // Case 2: Multi-page with 11 items (page 0: 0..9, page 1: [9, 10]).
+        // On page 1 (single partial row), Down/Up must switch pages rather than moving sideways.
+        let mut e11 = make_engine_with_alts(11);
+        e11.stream_picker_cursor = 6; // page 0, row 2, col 0
+        let _ = e11.handle_stream_picker_key(&down);
+        assert_eq!(e11.stream_picker_cursor, 9); // page 1, col 0
+        let _ = e11.handle_stream_picker_key(&down);
+        assert_eq!(e11.stream_picker_cursor, 0); // wraps to page 0, row 0, col 0
+
+        e11.stream_picker_cursor = 10; // page 1, col 1
+        let _ = e11.handle_stream_picker_key(&up);
+        assert_eq!(e11.stream_picker_cursor, 7); // page 0, row 2, col 1
+        let _ = e11.handle_stream_picker_key(&down);
+        assert_eq!(e11.stream_picker_cursor, 10);
+        let _ = e11.handle_stream_picker_key(&down);
+        assert_eq!(e11.stream_picker_cursor, 1); // wraps to page 0, row 0, col 1
+        let _ = e11.handle_stream_picker_key(&up);
+        assert_eq!(e11.stream_picker_cursor, 10); // wraps back to page 1, col 1
+
+        // Case 3: Single page with 2 items -> single-row Up/Down wraps gracefully.
+        let mut e2 = make_engine_with_alts(2);
+        let _ = e2.handle_stream_picker_key(&down);
+        assert_eq!(e2.stream_picker_cursor, 1);
+        let _ = e2.handle_stream_picker_key(&down);
+        assert_eq!(e2.stream_picker_cursor, 0);
+        let _ = e2.handle_stream_picker_key(&up);
+        assert_eq!(e2.stream_picker_cursor, 1);
     }
 }

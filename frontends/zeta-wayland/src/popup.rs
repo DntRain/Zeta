@@ -58,6 +58,11 @@ pub enum BadgeIcon {
 
 #[derive(Debug, Clone)]
 pub enum CapsuleSegment {
+    /// Concentric accent-colored pill chip (matches selected candidate #1 in `PreeditPopup`).
+    Pill {
+        text: String,
+        accent: AccentKind,
+    },
     Text {
         text: String,
         muted: bool,
@@ -80,7 +85,7 @@ pub enum CapsuleSegment {
 pub enum PopupContent {
     Hidden,
     Segments {
-        icon: BadgeIcon,
+        icon: Option<BadgeIcon>,
         accent: AccentKind,
         segments: Vec<CapsuleSegment>,
     },
@@ -90,6 +95,8 @@ pub enum PopupContent {
         selected_index: usize,
         page_label: Option<String>,
         show_page_keys: bool,
+        /// Render as a 3×3 nine-grid (`九宫格`) for the post-replace `Tab` picker.
+        grid: bool,
     },
 }
 
@@ -137,7 +144,7 @@ impl PopupContent {
             segments.push(CapsuleSegment::Divider);
             segments.push(CapsuleSegment::Keycap(key_label));
             return Self::Segments {
-                icon: BadgeIcon::Semantic,
+                icon: Some(BadgeIcon::Semantic),
                 accent: AccentKind::Semantic,
                 segments,
             };
@@ -180,7 +187,7 @@ impl PopupContent {
             segments.push(CapsuleSegment::Divider);
             segments.push(CapsuleSegment::Keycap("Alt ⌫".into()));
             return Self::Segments {
-                icon: BadgeIcon::Check,
+                icon: Some(BadgeIcon::Check),
                 accent: AccentKind::Semantic,
                 segments,
             };
@@ -192,7 +199,7 @@ impl PopupContent {
             .or_else(|| trimmed.strip_prefix("已撤回："))
         {
             return Self::Segments {
-                icon: BadgeIcon::Check,
+                icon: Some(BadgeIcon::Check),
                 accent: AccentKind::Normal,
                 segments: vec![CapsuleSegment::Text {
                     text: rest.trim().to_string(),
@@ -205,7 +212,7 @@ impl PopupContent {
         }
         if trimmed.contains("隐私") || trimmed.contains("密码") {
             return Self::Segments {
-                icon: BadgeIcon::Privacy,
+                icon: Some(BadgeIcon::Privacy),
                 accent: AccentKind::Privacy,
                 segments: vec![CapsuleSegment::Text {
                     text: trimmed.to_string(),
@@ -217,29 +224,64 @@ impl PopupContent {
             };
         }
 
-        // 4. Stream post-replace hint: "已替换 → 严重 · Tab 换词(严肃) · Alt+BS 撤销"
+        // 4. Stream post-replace hint:
+        //    - Engine format: "{chosen} (Tab→{next} · Alt+BS撤回)"
+        //    - Legacy format: "已替换 → 严重 · Tab 换词(严肃) · Alt+BS 撤销"
+        //    - Undo-flip format: "已切换 → hello"
         let body = trimmed
             .strip_prefix("已替换 → ")
             .or_else(|| trimmed.strip_prefix("已替换 -> "))
+            .or_else(|| trimmed.strip_prefix("已切换 → "))
+            .or_else(|| trimmed.strip_prefix("已切换 -> "))
             .unwrap_or(trimmed);
 
-        let parts: Vec<&str> = body.split(" · ").map(str::trim).collect();
+        let (chosen_str, trailing_parts): (&str, Vec<&str>) =
+            if let (main, Some(inner)) = split_trailing_parens(body) {
+                if inner.contains("Tab") || inner.contains("Alt+BS") || inner.contains("撤") {
+                    (main, inner.split(" · ").map(str::trim).collect())
+                } else {
+                    let parts: Vec<&str> = body.split(" · ").map(str::trim).collect();
+                    let first = parts.first().copied().unwrap_or("");
+                    (first, parts.into_iter().skip(1).collect())
+                }
+            } else {
+                let parts: Vec<&str> = body.split(" · ").map(str::trim).collect();
+                let first = parts.first().copied().unwrap_or("");
+                (first, parts.into_iter().skip(1).collect())
+            };
+
         let mut segments = Vec::new();
-        if let Some(first) = parts.first().filter(|s| !s.is_empty()) {
-            segments.push(CapsuleSegment::Text {
-                text: (*first).to_string(),
-                muted: false,
-                bold: true,
-                strike: false,
-                accent: None,
+        if !chosen_str.is_empty() {
+            segments.push(if is_semantic_suggestion {
+                CapsuleSegment::Text {
+                    text: chosen_str.to_string(),
+                    muted: false,
+                    bold: true,
+                    strike: false,
+                    accent: None,
+                }
+            } else {
+                CapsuleSegment::Pill {
+                    text: chosen_str.to_string(),
+                    accent: AccentKind::Normal,
+                }
             });
         }
 
         let mut alt_cand: Option<String> = None;
         let mut has_tab = false;
         let mut has_undo = false;
-        for part in parts.iter().skip(1) {
-            if part.contains("Tab") {
+        for part in trailing_parts {
+            if let Some(after_tab) = part
+                .strip_prefix("Tab→")
+                .or_else(|| part.strip_prefix("Tab->"))
+            {
+                has_tab = true;
+                let cand = after_tab.trim();
+                if !cand.is_empty() {
+                    alt_cand = Some(cand.to_string());
+                }
+            } else if part.contains("Tab") {
                 has_tab = true;
                 if let Some(start) = part.find('(') {
                     if let Some(end) = part.rfind(')') {
@@ -248,7 +290,7 @@ impl PopupContent {
                         }
                     }
                 }
-            } else if part.contains("Alt+BS") || part.contains("撤销") {
+            } else if part.contains("Alt+BS") || part.contains("撤销") || part.contains("撤回") {
                 has_undo = true;
             }
         }
@@ -274,9 +316,9 @@ impl PopupContent {
 
         Self::Segments {
             icon: if is_semantic_suggestion {
-                BadgeIcon::Semantic
+                Some(BadgeIcon::Semantic)
             } else {
-                BadgeIcon::Stream
+                None
             },
             accent: if is_semantic_suggestion {
                 AccentKind::Semantic
@@ -289,14 +331,58 @@ impl PopupContent {
 }
 
 fn split_trailing_parens(s: &str) -> (&str, Option<&str>) {
-    if let Some(open) = s.rfind('(') {
-        if s.ends_with(')') && open < s.len() - 1 {
-            let main = s[..open].trim();
-            let inner = s[open + 1..s.len() - 1].trim();
+    let trimmed = s.trim();
+    if !trimmed.ends_with(')') {
+        return (trimmed, None);
+    }
+    let mut depth = 0usize;
+    let mut open_idx = None;
+    for (idx, ch) in trimmed.char_indices().rev() {
+        match ch {
+            ')' => depth += 1,
+            '(' => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    open_idx = Some(idx);
+                    break;
+                }
+            }
+            _ => {}
+        }
+    }
+    if let Some(open) = open_idx {
+        if open < trimmed.len() - 1 {
+            let main = trimmed[..open].trim();
+            let inner = trimmed[open + 1..trimmed.len() - 1].trim();
             return (main, Some(inner));
         }
     }
-    (s.trim(), None)
+    (trimmed, None)
+}
+
+fn visible_segments<'a>(
+    segments: &'a [CapsuleSegment],
+    show_shortcut_hints: bool,
+) -> Vec<&'a CapsuleSegment> {
+    if show_shortcut_hints {
+        let mut out: Vec<&'a CapsuleSegment> = Vec::with_capacity(segments.len());
+        for seg in segments {
+            // Skip a redundant hairline divider directly after a full-bleed tinted pill;
+            // the tinted-to-untinted seam already forms a crisp edge.
+            if matches!(seg, CapsuleSegment::Divider)
+                && matches!(out.last(), Some(CapsuleSegment::Pill { .. }))
+            {
+                continue;
+            }
+            out.push(seg);
+        }
+        out
+    } else {
+        segments
+            .iter()
+            .filter(|s| !matches!(s, CapsuleSegment::Keycap(_) | CapsuleSegment::Divider))
+            .collect()
+    }
 }
 
 fn split_arrow_pair(s: &str) -> Option<(&str, &str)> {
@@ -702,7 +788,7 @@ fn draw_page_chevron(cr: &Context, x: f64, center_y: f64, right: bool, color: Rg
     cr.stroke().ok();
 }
 
-/// Parses `"1/3"` into `(current_page, total_pages)` to dim inactive boundary chevrons.
+/// Parses `"1/3"` into `(current_page, total_pages)` for pagination indicators.
 fn parse_page_fraction(label: Option<&str>) -> (usize, usize) {
     let Some(s) = label else {
         return (1, 1);
@@ -863,12 +949,42 @@ pub fn render_capsule_argb(
         PopupContent::Hidden => {
             return Ok((1, 1, 1, 1, vec![0; 4]));
         }
-        PopupContent::Segments { segments, .. } => {
-            let side_pad = inset + 5.0; // balanced padding for icon + hint bar
-            let mut inner_w = ICON_BOX;
-            for seg in segments {
-                inner_w += seg_gap;
+        PopupContent::Segments { icon, segments, .. } => {
+            let visible = visible_segments(segments, theme.show_shortcut_hints);
+            let starts_with_pill =
+                icon.is_none() && matches!(visible.first(), Some(CapsuleSegment::Pill { .. }));
+            let ends_with_pill = matches!(visible.last(), Some(CapsuleSegment::Pill { .. }));
+            let split_pad_x = 11.0;
+            let left_pad = if starts_with_pill { 0.0 } else { inset + 5.0 };
+            let right_pad = if starts_with_pill {
+                if ends_with_pill { 0.0 } else { split_pad_x }
+            } else {
+                inset + 5.0
+            };
+            let mut inner_w = 0.0;
+            let mut has_prev = false;
+            let mut prev_was_pill = false;
+            if icon.is_some() {
+                inner_w += ICON_BOX;
+                has_prev = true;
+            }
+            for seg in &visible {
+                if has_prev {
+                    inner_w += if prev_was_pill { split_pad_x } else { seg_gap };
+                }
+                has_prev = true;
+                prev_was_pill = matches!(seg, CapsuleSegment::Pill { .. });
                 match seg {
+                    CapsuleSegment::Pill { text, .. } => {
+                        let lay = make_layout(
+                            &mcr,
+                            &theme.font_family,
+                            theme.font_size,
+                            pango::Weight::Medium,
+                            text,
+                        );
+                        inner_w += split_pad_x * 2.0 + lay.pixel_size().0 as f64;
+                    }
                     CapsuleSegment::Text { text, bold, .. } => {
                         let w_wt = if *bold {
                             pango::Weight::Medium
@@ -890,7 +1006,8 @@ pub fn render_capsule_argb(
                     }
                 }
             }
-            let pw = (side_pad * 2.0 + inner_w).clamp(96.0, 2400.0).ceil();
+            let min_w = inset * 2.0 + pill_h;
+            let pw = (left_pad + inner_w + right_pad).clamp(min_w, 2400.0).ceil();
             let ph = (inset * 2.0 + pill_h).ceil();
             (pw, ph)
         }
@@ -898,70 +1015,124 @@ pub fn render_capsule_argb(
             candidates,
             page_label,
             show_page_keys,
+            grid,
             ..
         } => {
-            // 1:1 macOS Native Horizontal Candidate Bar:
-            // Starts directly at `inset` (4px) so candidate #1's blue pill nests concentrically!
-            let mut inner_w = 0.0;
-            for (idx, c) in candidates.iter().enumerate() {
-                let num_str = format!("{}", idx + 1);
-                let num_lay = make_layout(
-                    &mcr,
-                    &theme.font_family,
-                    theme.badge_font_size,
-                    pango::Weight::Normal,
-                    &num_str,
-                );
-                let txt_lay = make_layout(
-                    &mcr,
-                    &theme.font_family,
-                    theme.font_size,
-                    pango::Weight::Normal,
-                    &c.text,
-                );
-                let cell_w = cell_pad_x * 2.0
-                    + num_lay.pixel_size().0 as f64
-                    + cell_num_gap
-                    + txt_lay.pixel_size().0 as f64;
-                if idx > 0 {
-                    inner_w += cell_gap;
+            if *grid {
+                // 3×3 nine-grid (`九宫格`) for StreamReplace Tab candidate picker
+                let cols = candidates.len().clamp(1, 3);
+                let rows = candidates.len().div_ceil(cols).max(1);
+                let grid_pad_x = 10.0;
+                let row_h = (ref_h + 10.0).max(32.0).round();
+                let mut max_cell_w = 64.0f64;
+                for (idx, c) in candidates.iter().enumerate() {
+                    let num_str = format!("{}", idx + 1);
+                    let num_lay = make_layout(
+                        &mcr,
+                        &theme.font_family,
+                        theme.badge_font_size,
+                        pango::Weight::Normal,
+                        &num_str,
+                    );
+                    let txt_lay = make_layout(
+                        &mcr,
+                        &theme.font_family,
+                        theme.font_size,
+                        pango::Weight::Normal,
+                        &c.text,
+                    );
+                    let cw = grid_pad_x * 2.0
+                        + num_lay.pixel_size().0 as f64
+                        + cell_num_gap
+                        + txt_lay.pixel_size().0 as f64;
+                    max_cell_w = max_cell_w.max(cw);
                 }
-                inner_w += cell_w;
+                let col_w = max_cell_w.ceil();
+                let pw = (col_w * cols as f64).clamp(96.0, 2400.0).ceil();
+                let ph = (row_h * rows as f64).ceil();
+                (pw, ph)
+            } else {
+                // 1:1 macOS Native Horizontal Candidate Bar:
+                // Starts directly at `inset` (4px) so candidate #1's blue pill nests concentrically!
+                let mut inner_w = 0.0;
+                for (idx, c) in candidates.iter().enumerate() {
+                    let num_str = format!("{}", idx + 1);
+                    let num_lay = make_layout(
+                        &mcr,
+                        &theme.font_family,
+                        theme.badge_font_size,
+                        pango::Weight::Normal,
+                        &num_str,
+                    );
+                    let txt_lay = make_layout(
+                        &mcr,
+                        &theme.font_family,
+                        theme.font_size,
+                        pango::Weight::Normal,
+                        &c.text,
+                    );
+                    let cell_w = cell_pad_x * 2.0
+                        + num_lay.pixel_size().0 as f64
+                        + cell_num_gap
+                        + txt_lay.pixel_size().0 as f64;
+                    if idx > 0 {
+                        inner_w += cell_gap;
+                    }
+                    inner_w += cell_w;
+                }
+                // Only render the functional multi-page indicator (`‹ 1/3 ›`) when there are >1 pages;
+                // on single-page bars keep clean symmetric concentric inset with zero dead icons.
+                let (_, total_pages) = parse_page_fraction(page_label.as_deref());
+                let show_pager = *show_page_keys || total_pages > 1;
+                if show_pager {
+                    let lbl = page_label.as_deref().unwrap_or("1/2");
+                    let p_lay = make_layout(
+                        &mcr,
+                        &theme.font_family,
+                        theme.badge_font_size,
+                        pango::Weight::Normal,
+                        lbl,
+                    );
+                    let pager_lead = if candidates.is_empty() { 0.0 } else { 5.0 };
+                    inner_w += pager_lead
+                        + DIVIDER_W
+                        + 5.0
+                        + CHEVRON_W
+                        + 2.0
+                        + p_lay.pixel_size().0 as f64
+                        + 2.0
+                        + CHEVRON_W
+                        + 4.0;
+                }
+                let pw = (inset * 2.0 + inner_w).clamp(90.0, 2400.0).ceil();
+                let ph = (inset * 2.0 + pill_h).ceil();
+                (pw, ph)
             }
-            // Only render the functional multi-page indicator (`‹ 1/3 ›`) when there are >1 pages;
-            // on single-page bars keep clean symmetric concentric inset with zero dead icons.
-            let (_, total_pages) = parse_page_fraction(page_label.as_deref());
-            let show_pager = *show_page_keys || total_pages > 1;
-            if show_pager {
-                let lbl = page_label.as_deref().unwrap_or("1/2");
-                let p_lay = make_layout(
-                    &mcr,
-                    &theme.font_family,
-                    theme.badge_font_size,
-                    pango::Weight::Normal,
-                    lbl,
-                );
-                let pager_lead = if candidates.is_empty() { 0.0 } else { 5.0 };
-                inner_w += pager_lead
-                    + DIVIDER_W
-                    + 5.0
-                    + CHEVRON_W
-                    + 2.0
-                    + p_lay.pixel_size().0 as f64
-                    + 2.0
-                    + CHEVRON_W
-                    + 4.0;
-            }
-            let pw = (inset * 2.0 + inner_w).clamp(90.0, 2400.0).ceil();
-            let ph = (inset * 2.0 + pill_h).ceil();
-            (pw, ph)
         }
     };
 
-    let (pad_x, pad_top, pad_bottom) = if theme.shadow {
+    let has_floating_dots = matches!(
+        content,
+        PopupContent::Candidates {
+            page_label,
+            show_page_keys,
+            grid: true,
+            ..
+        } if *show_page_keys || parse_page_fraction(page_label.as_deref()).1 > 1
+    );
+    let (pad_x, pad_top, base_pad_bottom) = if theme.shadow {
         (SHADOW_PAD_X, SHADOW_PAD_TOP, SHADOW_PAD_BOTTOM)
     } else {
         (FLAT_PAD, FLAT_PAD, FLAT_PAD)
+    };
+    let pad_bottom = if has_floating_dots {
+        if theme.shadow {
+            base_pad_bottom.max(17.0)
+        } else {
+            base_pad_bottom.max(13.0)
+        }
+    } else {
+        base_pad_bottom
     };
     let logical_w = (panel_w + pad_x * 2.0).ceil() as i32;
     let logical_h = (panel_h + pad_top + pad_bottom).ceil() as i32;
@@ -999,15 +1170,74 @@ pub fn render_capsule_argb(
                 accent,
                 segments,
             } => {
-                let side_pad = inset + 5.0;
-                let mut x = px + side_pad;
+                let visible = visible_segments(segments, theme.show_shortcut_hints);
+                let starts_with_pill =
+                    icon.is_none() && matches!(visible.first(), Some(CapsuleSegment::Pill { .. }));
+                let ends_with_pill = matches!(visible.last(), Some(CapsuleSegment::Pill { .. }));
+                let split_pad_x = 11.0;
+                let left_pad = if starts_with_pill { 0.0 } else { inset + 5.0 };
+                let mut x = px + left_pad;
+                let mut has_prev = false;
+                let mut prev_was_pill = false;
 
-                draw_icon_badge(&cr, x, row_cy, *icon, accent_rgba(theme, *accent), light);
-                x += ICON_BOX;
+                if let Some(badge_icon) = icon {
+                    draw_icon_badge(
+                        &cr,
+                        x,
+                        row_cy,
+                        *badge_icon,
+                        accent_rgba(theme, *accent),
+                        light,
+                    );
+                    x += ICON_BOX;
+                    has_prev = true;
+                }
 
-                for seg in segments {
-                    x += seg_gap;
+                for seg in &visible {
+                    if has_prev {
+                        x += if prev_was_pill { split_pad_x } else { seg_gap };
+                    }
+                    has_prev = true;
+                    prev_was_pill = matches!(seg, CapsuleSegment::Pill { .. });
                     match seg {
+                        CapsuleSegment::Pill {
+                            text,
+                            accent: pill_acc,
+                        } => {
+                            let lay = make_layout(
+                                &cr,
+                                &theme.font_family,
+                                theme.font_size,
+                                pango::Weight::Medium,
+                                text,
+                            );
+                            let tw = lay.pixel_size().0 as f64;
+                            let pill_w = split_pad_x * 2.0 + tw;
+                            let fill_w = if starts_with_pill && ends_with_pill {
+                                panel_w
+                            } else {
+                                pill_w
+                            };
+                            let acc = accent_rgba(theme, *pill_acc);
+                            let clip_inset = theme.border_width.clamp(0.5, 2.0).max(0.75);
+                            cr.save()?;
+                            draw_rounded_rect(
+                                &cr,
+                                px + clip_inset,
+                                py + clip_inset,
+                                (panel_w - clip_inset * 2.0).max(1.0),
+                                (panel_h - clip_inset * 2.0).max(1.0),
+                                (outer_radius - clip_inset).max(0.0),
+                            );
+                            cr.clip();
+                            cr.rectangle(x, py, fill_w, panel_h);
+                            set_rgba(&cr, with_alpha(acc, if light { 0.14 } else { 0.22 }));
+                            cr.fill()?;
+                            cr.restore()?;
+                            set_rgba(&cr, acc);
+                            draw_text_on_baseline(&cr, &lay, x + split_pad_x, baseline_y);
+                            x += pill_w;
+                        }
                         CapsuleSegment::Text {
                             text,
                             muted,
@@ -1023,9 +1253,11 @@ pub fn render_capsule_argb(
                             let lay =
                                 make_layout(&cr, &theme.font_family, theme.font_size, w_wt, text);
                             let tw = lay.pixel_size().0 as f64;
+                            let effective_muted =
+                                *muted && (theme.show_shortcut_hints || !starts_with_pill);
                             let col = if let Some(acc) = txt_acc {
                                 accent_rgba(theme, *acc)
-                            } else if *muted {
+                            } else if effective_muted {
                                 theme.muted_rgba()
                             } else {
                                 theme.text_rgba()
@@ -1065,115 +1297,243 @@ pub fn render_capsule_argb(
                 selected_index,
                 page_label,
                 show_page_keys,
+                grid,
                 ..
             } => {
-                // Exact concentric starting x = px + inset (matches top/bottom inset = 4px!)
-                let mut x = px + inset;
+                let (cur_page, total_pages) = parse_page_fraction(page_label.as_deref());
+                let show_pager = *show_page_keys || total_pages > 1;
+                if *grid {
+                    let cols = candidates.len().clamp(1, 3);
+                    let rows = candidates.len().div_ceil(cols).max(1);
+                    let grid_pad_x = 10.0;
+                    let row_h = (ref_h + 10.0).max(32.0).round();
+                    let col_w = panel_w / (cols as f64);
+                    let grid_h = row_h * (rows as f64);
+                    let clip_inset = theme.border_width.clamp(0.5, 2.0).max(0.75);
+                    let cell_inset = 3.0;
+                    let cell_radius = if outer_radius <= 0.0 {
+                        0.0
+                    } else {
+                        (outer_radius - cell_inset).clamp(3.0, 6.0)
+                    };
 
-                for (idx, cand) in candidates.iter().enumerate() {
-                    let selected = idx == *selected_index;
-                    let num_str = format!("{}", idx + 1);
-                    let num_lay = make_layout(
+                    // Clipped interior: hairline grid dividers + concentric solid accent pill on selected cell
+                    cr.save()?;
+                    draw_rounded_rect(
                         &cr,
-                        &theme.font_family,
-                        theme.badge_font_size,
-                        pango::Weight::Normal,
-                        &num_str,
+                        px + clip_inset,
+                        py + clip_inset,
+                        (panel_w - clip_inset * 2.0).max(1.0),
+                        (panel_h - clip_inset * 2.0).max(1.0),
+                        (outer_radius - clip_inset).max(0.0),
                     );
-                    let txt_lay = make_layout(
-                        &cr,
-                        &theme.font_family,
-                        theme.font_size,
-                        pango::Weight::Normal,
-                        &cand.text,
-                    );
-                    let nw = num_lay.pixel_size().0 as f64;
-                    let tw = txt_lay.pixel_size().0 as f64;
-                    let cell_w = cell_pad_x * 2.0 + nw + cell_num_gap + tw;
+                    cr.clip();
 
-                    if selected {
+                    // Crisp 1px interior grid dividers
+                    set_rgba(&cr, with_alpha(theme.border_rgba(), 0.45));
+                    cr.set_line_width(1.0);
+                    for c in 1..cols {
+                        let lx = (px + (c as f64) * col_w).round() + 0.5;
+                        cr.move_to(lx, py);
+                        cr.line_to(lx, py + grid_h);
+                        cr.stroke()?;
+                    }
+                    for r in 1..rows {
+                        let ly = (py + (r as f64) * row_h).round() + 0.5;
+                        cr.move_to(px, ly);
+                        cr.line_to(px + panel_w, ly);
+                        cr.stroke()?;
+                    }
+
+                    if *selected_index < candidates.len() {
+                        let sel_r = *selected_index / cols;
+                        let sel_c = *selected_index % cols;
+                        let cell_x = px + (sel_c as f64) * col_w;
+                        let cell_y = py + (sel_r as f64) * row_h;
                         draw_rounded_rect(
                             &cr,
-                            x,
-                            py + inset,
-                            cell_w,
-                            pill_h,
-                            inner_radius,
+                            cell_x + cell_inset,
+                            cell_y + cell_inset,
+                            (col_w - cell_inset * 2.0).max(1.0),
+                            (row_h - cell_inset * 2.0).max(1.0),
+                            cell_radius,
                         );
                         set_rgba(&cr, theme.accent_rgba());
                         cr.fill()?;
                     }
+                    cr.restore()?;
 
-                    // Candidate index & text on the exact same optical baseline
-                    let num_col = if selected {
-                        with_alpha(theme.accent_text_rgba(), 0.88)
-                    } else {
-                        theme.muted_rgba()
-                    };
-                    set_rgba(&cr, num_col);
-                    draw_text_on_baseline(&cr, &num_lay, x + cell_pad_x, baseline_y);
+                    // Draw candidate number + word in each grid cell
+                    for (idx, cand) in candidates.iter().enumerate() {
+                        let selected = idx == *selected_index;
+                        let r = idx / cols;
+                        let c = idx % cols;
+                        let cell_x = px + (c as f64) * col_w;
+                        let cell_y = py + (r as f64) * row_h;
+                        let cell_cy = cell_y + row_h / 2.0;
+                        let cell_baseline_y = cell_cy - ref_h / 2.0 + ref_baseline - 0.8;
 
-                    let txt_col = if selected {
-                        theme.accent_text_rgba()
-                    } else {
-                        theme.text_rgba()
-                    };
-                    set_rgba(&cr, txt_col);
-                    draw_text_on_baseline(
-                        &cr,
-                        &txt_lay,
-                        x + cell_pad_x + nw + cell_num_gap,
-                        baseline_y,
-                    );
+                        let num_str = format!("{}", idx + 1);
+                        let num_lay = make_layout(
+                            &cr,
+                            &theme.font_family,
+                            theme.badge_font_size,
+                            pango::Weight::Normal,
+                            &num_str,
+                        );
+                        let txt_lay = make_layout(
+                            &cr,
+                            &theme.font_family,
+                            theme.font_size,
+                            pango::Weight::Normal,
+                            &cand.text,
+                        );
+                        let nw = num_lay.pixel_size().0 as f64;
 
-                    x += cell_w + cell_gap;
-                }
+                        let num_col = if selected {
+                            with_alpha(theme.accent_text_rgba(), 0.88)
+                        } else {
+                            theme.muted_rgba()
+                        };
+                        set_rgba(&cr, num_col);
+                        draw_text_on_baseline(&cr, &num_lay, cell_x + grid_pad_x, cell_baseline_y);
 
-                // Functional multi-page indicator (`‹ 1/3 ›`) ONLY when >1 page exists
-                let (cur_page, total_pages) = parse_page_fraction(page_label.as_deref());
-                if *show_page_keys || total_pages > 1 {
-                    let mut px_cur = if candidates.is_empty() {
-                        x
-                    } else {
-                        x - cell_gap + 5.0
-                    };
-                    set_rgba(&cr, with_alpha(theme.border_rgba(), 0.90));
-                    cr.set_line_width(DIVIDER_W);
-                    cr.move_to(px_cur + 0.5, row_cy - 6.5);
-                    cr.line_to(px_cur + 0.5, row_cy + 6.5);
-                    cr.stroke()?;
-                    px_cur += DIVIDER_W + 5.0;
+                        let txt_col = if selected {
+                            theme.accent_text_rgba()
+                        } else {
+                            theme.text_rgba()
+                        };
+                        set_rgba(&cr, txt_col);
+                        draw_text_on_baseline(
+                            &cr,
+                            &txt_lay,
+                            cell_x + grid_pad_x + nw + cell_num_gap,
+                            cell_baseline_y,
+                        );
+                    }
 
-                    let prev_col = with_alpha(
-                        theme.muted_rgba(),
-                        if cur_page > 1 { 0.95 } else { 0.30 },
-                    );
-                    let next_col = with_alpha(
-                        theme.muted_rgba(),
-                        if cur_page < total_pages { 0.95 } else { 0.30 },
-                    );
-                    draw_page_chevron(&cr, px_cur, row_cy, false, prev_col);
-                    px_cur += CHEVRON_W + 2.0;
+                    // Floating small round page indicator dots outside below the grid box
+                    if show_pager {
+                        let dot_cy = py + panel_h + if theme.shadow { 9.5 } else { 7.0 };
+                        draw_floating_page_dots(
+                            &cr,
+                            theme,
+                            px,
+                            panel_w,
+                            dot_cy,
+                            cur_page,
+                            total_pages,
+                            light,
+                        )?;
+                    }
+                } else {
+                    // Exact concentric starting x = px + inset (matches top/bottom inset = 4px!)
+                    let mut x = px + inset;
 
-                    let lbl = page_label.as_deref().unwrap_or("1/2");
-                    let p_lay = make_layout(
-                        &cr,
-                        &theme.font_family,
-                        theme.badge_font_size,
-                        pango::Weight::Normal,
-                        lbl,
-                    );
-                    set_rgba(&cr, theme.muted_rgba());
-                    draw_text_on_baseline(&cr, &p_lay, px_cur, baseline_y);
-                    px_cur += p_lay.pixel_size().0 as f64 + 2.0;
+                    for (idx, cand) in candidates.iter().enumerate() {
+                        let selected = idx == *selected_index;
+                        let num_str = format!("{}", idx + 1);
+                        let num_lay = make_layout(
+                            &cr,
+                            &theme.font_family,
+                            theme.badge_font_size,
+                            pango::Weight::Normal,
+                            &num_str,
+                        );
+                        let txt_lay = make_layout(
+                            &cr,
+                            &theme.font_family,
+                            theme.font_size,
+                            pango::Weight::Normal,
+                            &cand.text,
+                        );
+                        let nw = num_lay.pixel_size().0 as f64;
+                        let tw = txt_lay.pixel_size().0 as f64;
+                        let cell_w = cell_pad_x * 2.0 + nw + cell_num_gap + tw;
 
-                    draw_page_chevron(&cr, px_cur, row_cy, true, next_col);
-                    debug_assert!(
-                        px_cur + CHEVRON_W <= px + panel_w - inset + 0.5,
-                        "pager overflow: right={} > panel_inner_right={}",
-                        px_cur + CHEVRON_W,
-                        px + panel_w - inset
-                    );
+                        if selected {
+                            draw_rounded_rect(
+                                &cr,
+                                x,
+                                py + inset,
+                                cell_w,
+                                pill_h,
+                                inner_radius,
+                            );
+                            set_rgba(&cr, theme.accent_rgba());
+                            cr.fill()?;
+                        }
+
+                        // Candidate index & text on the exact same optical baseline
+                        let num_col = if selected {
+                            with_alpha(theme.accent_text_rgba(), 0.88)
+                        } else {
+                            theme.muted_rgba()
+                        };
+                        set_rgba(&cr, num_col);
+                        draw_text_on_baseline(&cr, &num_lay, x + cell_pad_x, baseline_y);
+
+                        let txt_col = if selected {
+                            theme.accent_text_rgba()
+                        } else {
+                            theme.text_rgba()
+                        };
+                        set_rgba(&cr, txt_col);
+                        draw_text_on_baseline(
+                            &cr,
+                            &txt_lay,
+                            x + cell_pad_x + nw + cell_num_gap,
+                            baseline_y,
+                        );
+
+                        x += cell_w + cell_gap;
+                    }
+
+                    // Functional multi-page indicator (`‹ 1/3 ›`) ONLY when >1 page exists
+                    if show_pager {
+                        let mut px_cur = if candidates.is_empty() {
+                            x
+                        } else {
+                            x - cell_gap + 5.0
+                        };
+                        set_rgba(&cr, with_alpha(theme.border_rgba(), 0.90));
+                        cr.set_line_width(DIVIDER_W);
+                        cr.move_to(px_cur + 0.5, row_cy - 6.5);
+                        cr.line_to(px_cur + 0.5, row_cy + 6.5);
+                        cr.stroke()?;
+                        px_cur += DIVIDER_W + 5.0;
+
+                        let prev_col = with_alpha(
+                            theme.muted_rgba(),
+                            if cur_page > 1 { 0.95 } else { 0.30 },
+                        );
+                        let next_col = with_alpha(
+                            theme.muted_rgba(),
+                            if cur_page < total_pages { 0.95 } else { 0.30 },
+                        );
+                        draw_page_chevron(&cr, px_cur, row_cy, false, prev_col);
+                        px_cur += CHEVRON_W + 2.0;
+
+                        let lbl = page_label.as_deref().unwrap_or("1/2");
+                        let p_lay = make_layout(
+                            &cr,
+                            &theme.font_family,
+                            theme.badge_font_size,
+                            pango::Weight::Normal,
+                            lbl,
+                        );
+                        set_rgba(&cr, theme.muted_rgba());
+                        draw_text_on_baseline(&cr, &p_lay, px_cur, baseline_y);
+                        px_cur += p_lay.pixel_size().0 as f64 + 2.0;
+
+                        draw_page_chevron(&cr, px_cur, row_cy, true, next_col);
+                        debug_assert!(
+                            px_cur + CHEVRON_W <= px + panel_w - inset + 0.5,
+                            "pager overflow: right={} > panel_inner_right={}",
+                            px_cur + CHEVRON_W,
+                            px + panel_w - inset
+                        );
+                    }
                 }
             }
         }
@@ -1182,6 +1542,44 @@ pub fn render_capsule_argb(
     surface.flush();
     let data = surface.data()?;
     Ok((logical_w, logical_h, phys_w, phys_h, data.to_vec()))
+}
+
+fn draw_floating_page_dots(
+    cr: &Context,
+    theme: &ThemeConfig,
+    px: f64,
+    panel_w: f64,
+    dot_cy: f64,
+    cur_page: usize,
+    total_pages: usize,
+    light: bool,
+) -> Result<()> {
+    let page_total = total_pages.max(2);
+    let dot_count = page_total.clamp(2, 6);
+    let active_dot = if page_total <= dot_count {
+        cur_page.saturating_sub(1).min(dot_count - 1)
+    } else {
+        (cur_page.saturating_sub(1) * dot_count / page_total).min(dot_count - 1)
+    };
+    let dot_step = 9.0;
+    let total_dots_span = dot_step * (dot_count.saturating_sub(1) as f64);
+    let start_cx = px + (panel_w - total_dots_span) / 2.0;
+
+    for i in 0..dot_count {
+        let cx = start_cx + (i as f64) * dot_step;
+        let is_active = i == active_dot;
+        let r = if is_active { 2.4 } else { 1.9 };
+        let col = if is_active {
+            theme.accent_rgba()
+        } else {
+            with_alpha(theme.muted_rgba(), if light { 0.45 } else { 0.50 })
+        };
+        set_rgba(cr, col);
+        cr.new_sub_path();
+        cr.arc(cx, dot_cy, r, 0.0, 2.0 * PI);
+        cr.fill()?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -1201,7 +1599,7 @@ mod tests {
                 accent,
                 segments,
             } => {
-                assert_eq!(icon, BadgeIcon::Semantic);
+                assert_eq!(icon, Some(BadgeIcon::Semantic));
                 assert_eq!(accent, AccentKind::Semantic);
                 assert!(segments.iter().any(|s| matches!(s, CapsuleSegment::Arrow { .. })));
                 assert!(
@@ -1253,6 +1651,7 @@ mod tests {
                 selected_index: 0,
                 page_label: Some("1/3".into()),
                 show_page_keys: true,
+                grid: false,
             },
             160,
         )
@@ -1296,6 +1695,7 @@ mod tests {
                 selected_index: 0,
                 page_label: Some(page_label.into()),
                 show_page_keys: true,
+                grid: false,
             };
             for scale_120 in [120u32, 150, 160, 180, 240] {
                 let (lw, lh, pw, ph, bytes) =
@@ -1331,14 +1731,11 @@ mod tests {
         flat.shadow = false;
 
         let content = PopupContent::Segments {
-            icon: BadgeIcon::Stream,
+            icon: None,
             accent: AccentKind::Normal,
-            segments: vec![CapsuleSegment::Text {
+            segments: vec![CapsuleSegment::Pill {
                 text: "测试".into(),
-                muted: false,
-                bold: true,
-                strike: false,
-                accent: None,
+                accent: AccentKind::Normal,
             }],
         };
 
@@ -1352,6 +1749,94 @@ mod tests {
         assert_eq!(fbytes[3], 0);
         let top_right_idx = ((fpw - 1) * 4) as usize;
         assert_eq!(fbytes[top_right_idx + 3], 0);
+    }
+
+    #[test]
+    fn stream_hint_uses_accent_pill_without_lightning_and_respects_shortcut_toggle() {
+        let parsed = PopupContent::from_hint("你好 (Tab→拟好 · Alt+BS撤回)", false);
+        match &parsed {
+            PopupContent::Segments { icon, segments, .. } => {
+                assert_eq!(*icon, None);
+                assert!(matches!(
+                    segments.first(),
+                    Some(CapsuleSegment::Pill { text, .. }) if text == "你好"
+                ));
+                assert!(
+                    segments
+                        .iter()
+                        .any(|s| matches!(s, CapsuleSegment::Keycap(k) if k == "Tab"))
+                );
+                assert!(
+                    segments
+                        .iter()
+                        .any(|s| matches!(s, CapsuleSegment::Text { text, .. } if text == "拟好"))
+                );
+                assert!(
+                    segments
+                        .iter()
+                        .any(|s| matches!(s, CapsuleSegment::Keycap(k) if k == "Alt ⌫"))
+                );
+            }
+            other => panic!("unexpected: {other:?}"),
+        }
+
+        let mut with_hints = ThemeConfig::preset("tokyo-night");
+        with_hints.show_shortcut_hints = true;
+        let mut compact = with_hints.clone();
+        compact.show_shortcut_hints = false;
+
+        let (w_full, _, _, _, _) = render_capsule_argb(&with_hints, &parsed, 120).unwrap();
+        let (w_compact, _, _, _, _) = render_capsule_argb(&compact, &parsed, 120).unwrap();
+        assert!(
+            w_compact < w_full,
+            "hiding Tab and Alt keycaps should make stream capsule narrower ({w_compact} vs {w_full})"
+        );
+    }
+
+    #[test]
+    fn renders_nine_grid_picker_for_stream_tab_candidates() {
+        let mut theme = ThemeConfig::preset("macos-light");
+        theme.shadow = false;
+        theme.border_radius = 5.0;
+
+        let candidates: Vec<Candidate> = ["你好", "拟好", "泥好", "妮好", "尼好", "逆好", "匿好", "腻好", "nihao"]
+            .iter()
+            .enumerate()
+            .map(|(i, w)| Candidate {
+                text: (*w).into(),
+                raw_input: "nihao".into(),
+                lang: CandidateLang::Chinese,
+                score: 1.0 - (i as f32) * 0.05,
+                source: CandidateSource::Rime,
+                comment: None,
+            })
+            .collect();
+
+        let grid_content = PopupContent::Candidates {
+            preedit: String::new(),
+            candidates: candidates.clone(),
+            selected_index: 4,
+            page_label: Some("1/2".into()),
+            show_page_keys: true,
+            grid: true,
+        };
+        let row_content = PopupContent::Candidates {
+            preedit: "nihao".into(),
+            candidates,
+            selected_index: 4,
+            page_label: Some("1/2".into()),
+            show_page_keys: true,
+            grid: false,
+        };
+
+        let (gw, gh, gpw, gph, gbytes) = render_capsule_argb(&theme, &grid_content, 120).unwrap();
+        let (rw, rh, _, _, _) = render_capsule_argb(&theme, &row_content, 120).unwrap();
+
+        assert_eq!(gbytes.len(), (gpw * gph * 4) as usize);
+        assert!(gbytes.iter().any(|&b| b != 0));
+        // 3×3 grid is much taller and narrower than a 9-item single-row horizontal bar.
+        assert!(gh > rh * 2, "expected 3x3 grid height ({gh}) > 2x row height ({rh})");
+        assert!(gw < rw, "expected 3x3 grid width ({gw}) < 9-item horizontal bar width ({rw})");
     }
 
     #[test]
@@ -1412,6 +1897,7 @@ mod tests {
                 selected_index: 0,
                 page_label: Some("1/3".into()),
                 show_page_keys: true,
+                grid: false,
             },
             PopupContent::from_hint(
                 "已替换 → 上传到 Github · Tab 换词(上传到 GitHub) · Alt+BS 撤销",

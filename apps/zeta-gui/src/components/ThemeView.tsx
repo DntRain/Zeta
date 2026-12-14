@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Check, ChevronDown, ChevronRight, Moon, RotateCcw, Save, Sun } from "lucide-react";
 import { THEME_PRESETS } from "../api";
-import type { ThemeConfig } from "../types";
+import type { TabPickerLayout, ThemeConfig } from "../types";
 import { CapsulePreview } from "./CapsulePreview";
 import { Button } from "./ui/button";
 import { SettingsGroup, SettingsRow, SettingsSection } from "./ui/settings-list";
@@ -31,8 +31,8 @@ const COLOR_FIELDS: Array<{ key: keyof ThemeConfig; label: string; desc: string 
   { key: "border_color", label: "描边边框色", desc: "1px 细边框颜色" },
   { key: "text_color", label: "主文本色", desc: "候选词与正文颜色" },
   { key: "muted_color", label: "次级提示色", desc: "序号与辅助标识颜色" },
-  { key: "accent_color", label: "高亮主题色", desc: "选中候选与流式图标色调" },
-  { key: "accent_text_color", label: "高亮反白色", desc: "选中项内部文字颜色" },
+  { key: "accent_color", label: "高亮主题色", desc: "选中候选与流式提示高亮色调" },
+  { key: "accent_text_color", label: "高亮反白色", desc: "选中候选内部文字颜色" },
   { key: "semantic_accent_color", label: "语义建议色", desc: "异步语义纠偏徽标色调" },
   { key: "keycap_bg", label: "键帽填充色", desc: "Tab / Alt ↵ 键帽底色" },
 ];
@@ -89,6 +89,7 @@ export function ThemeView({ theme, dirty, saving, onChange, onSave, onRevert }: 
         </div>
 
         <div
+          data-capsule-stage="true"
           className={`flex min-h-[164px] flex-col items-center justify-center gap-3.5 px-6 py-7 transition-colors ${
             lightBackdrop ? "bg-[#e5e7eb] text-zinc-900" : "bg-[#111113] text-zinc-100"
           }`}
@@ -197,6 +198,36 @@ export function ThemeView({ theme, dirty, saving, onChange, onSave, onRevert }: 
               <TabsList>
                 <TabsTrigger value="on">开启</TabsTrigger>
                 <TabsTrigger value="off">关闭</TabsTrigger>
+              </TabsList>
+            </Tabs>
+          </SettingsRow>
+
+          <SettingsRow
+            title="快捷键提示"
+            description="隐藏流式替换中的 Tab 提示以及末尾的 Alt+⌫ / Alt+↵ 按键标签"
+          >
+            <Tabs
+              value={theme.show_shortcut_hints !== false ? "on" : "off"}
+              onValueChange={(v) => patch("show_shortcut_hints", v === "on")}
+            >
+              <TabsList>
+                <TabsTrigger value="on">显示</TabsTrigger>
+                <TabsTrigger value="off">隐藏</TabsTrigger>
+              </TabsList>
+            </Tabs>
+          </SettingsRow>
+
+          <SettingsRow
+            title="Tab 选词布局"
+            description="流式模式下按 Tab 展开候选时的排布方式（默认长条，可切换 3×3 九宫格）"
+          >
+            <Tabs
+              value={theme.tab_picker_layout ?? "bar"}
+              onValueChange={(v) => patch("tab_picker_layout", v as TabPickerLayout)}
+            >
+              <TabsList>
+                <TabsTrigger value="bar">长条</TabsTrigger>
+                <TabsTrigger value="grid">九宫格</TabsTrigger>
               </TabsList>
             </Tabs>
           </SettingsRow>

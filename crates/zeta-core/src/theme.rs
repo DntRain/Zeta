@@ -49,6 +49,17 @@ impl Rgba {
     }
 }
 
+/// Layout style for the post-replace `Tab` candidate picker in `StreamReplace` mode.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TabPickerLayout {
+    /// Classic single-row horizontal bar (default).
+    #[default]
+    Bar,
+    /// Compact 3×3 nine-grid (`九宫格`) with floating page indicator dots.
+    Grid,
+}
+
 /// Configurable visual theme for Zeta's floating 1-line capsule popup.
 /// Loaded from `~/.config/zeta/theme.toml` (hot-reloaded automatically) and editable from the Phase 3.2 GUI.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -72,6 +83,10 @@ pub struct ThemeConfig {
     pub border_radius: f64,
     /// Whether to draw the floating drop shadow around the capsule.
     pub shadow: bool,
+    /// Whether to show keyboard shortcut keycaps (`Tab`, `Alt ⌫`, `Alt ↵`) in hint capsules.
+    pub show_shortcut_hints: bool,
+    /// Layout style for the `StreamReplace` post-replace `Tab` candidate picker (`"bar"` or `"grid"`).
+    pub tab_picker_layout: TabPickerLayout,
     /// Horizontal inner padding in logical px.
     pub padding_x: f64,
     /// Vertical inner padding in logical px.
@@ -119,6 +134,8 @@ impl ThemeConfig {
                 border_width: 0.85,
                 border_radius: 11.0,
                 shadow: true,
+                show_shortcut_hints: true,
+                tab_picker_layout: TabPickerLayout::Bar,
                 padding_x: 4.0,
                 padding_y: 4.0,
                 item_gap: 6.0,
@@ -143,6 +160,8 @@ impl ThemeConfig {
                 border_width: 0.85,
                 border_radius: 11.0,
                 shadow: true,
+                show_shortcut_hints: true,
+                tab_picker_layout: TabPickerLayout::Bar,
                 padding_x: 4.0,
                 padding_y: 4.0,
                 item_gap: 6.0,
@@ -167,6 +186,8 @@ impl ThemeConfig {
                 border_width: 1.0,
                 border_radius: 10.0,
                 shadow: true,
+                show_shortcut_hints: true,
+                tab_picker_layout: TabPickerLayout::Bar,
                 padding_x: 12.0,
                 padding_y: 6.5,
                 item_gap: 10.0,
@@ -191,6 +212,8 @@ impl ThemeConfig {
                 border_width: 1.0,
                 border_radius: 10.0,
                 shadow: true,
+                show_shortcut_hints: true,
+                tab_picker_layout: TabPickerLayout::Bar,
                 padding_x: 12.0,
                 padding_y: 6.5,
                 item_gap: 10.0,
@@ -215,6 +238,8 @@ impl ThemeConfig {
                 border_width: 1.0,
                 border_radius: 10.0,
                 shadow: true,
+                show_shortcut_hints: true,
+                tab_picker_layout: TabPickerLayout::Bar,
                 padding_x: 12.0,
                 padding_y: 6.5,
                 item_gap: 10.0,
@@ -347,10 +372,16 @@ accent_color = "#ff9e64"
 preset = "tokyo-night"
 border_radius = 4.0
 shadow = false
+show_shortcut_hints = false
+tab_picker_layout = "grid"
 "##,
         )
         .unwrap();
         assert_eq!(flat.border_radius, 4.0);
         assert!(!flat.shadow);
+        assert!(!flat.show_shortcut_hints);
+        assert_eq!(flat.tab_picker_layout, TabPickerLayout::Grid);
+        assert!(custom.show_shortcut_hints);
+        assert_eq!(custom.tab_picker_layout, TabPickerLayout::Bar);
     }
 }
