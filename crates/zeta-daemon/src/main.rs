@@ -474,8 +474,42 @@ impl DaemonState {
         Ok(self.models_overview().await)
     }
 
+    async fn set_tab_picker_grid(&self, is_grid: bool) {
+        self.tab_picker_grid
+            .store(is_grid, std::sync::atomic::Ordering::Relaxed);
+        let mut guard = self.sessions.lock().await;
+        for entry in guard.values_mut() {
+            entry.engine.set_tab_picker_grid(is_grid);
+        }
+    }
+
+    async fn reload_theme_from_disk(&self) {
+        match ThemeConfig::load_or_default(None) {
+            Ok(theme) => {
+                let is_grid = theme.tab_picker_layout == TabPickerLayout::Grid;
+                let prev = self
+                    .tab_picker_grid
+                    .load(std::sync::atomic::Ordering::Relaxed);
+                self.set_tab_picker_grid(is_grid).await;
+                if is_grid != prev {
+                    tracing::info!(
+                        tab_picker_layout = ?theme.tab_picker_layout,
+                        "hot-reloaded theme.toml tab_picker_layout"
+                    );
+                }
+            }
+            Err(e) => {
+                tracing::warn!(
+                    error = %format!("{e:#}"),
+                    "ignoring malformed theme.toml during hot-reload"
+                );
+            }
+        }
+    }
+
     /// Atomically reloads `config.toml` and user lexicon. Preserves previous live config on error.
     async fn reload_from_disk(&self) -> (bool, u64, Option<String>) {
+        self.reload_theme_from_disk().await;
         let loaded = ZetaConfig::load_or_default(self.config_path.as_deref());
         match loaded {
             Ok(new_cfg) => {
@@ -837,6 +871,8 @@ fn spawn_config_watcher(state: Arc<DaemonState>) {
             rt.config.resolved_user_words_path()
         };
         let mut last_words_mtime = file_mtime(&words_path);
+        let theme_path = ThemeConfig::default_theme_path();
+        let mut last_theme_mtime = theme_path.as_deref().and_then(file_mtime);
 
         let mut interval = tokio::time::interval(Duration::from_secs(2));
         interval.tick().await;
@@ -848,11 +884,16 @@ fn spawn_config_watcher(state: Arc<DaemonState>) {
                 rt.config.resolved_user_words_path()
             };
             let cur_words_mtime = file_mtime(&cur_words_path);
+            let cur_theme_mtime = theme_path.as_deref().and_then(file_mtime);
 
             if cur_cfg_mtime != last_cfg_mtime || cur_words_mtime != last_words_mtime {
                 last_cfg_mtime = cur_cfg_mtime;
                 last_words_mtime = cur_words_mtime;
+                last_theme_mtime = cur_theme_mtime;
                 let _ = state.reload_from_disk().await;
+            } else if cur_theme_mtime != last_theme_mtime {
+                last_theme_mtime = cur_theme_mtime;
+                state.reload_theme_from_disk().await;
             }
         }
     });
@@ -1229,15 +1270,7 @@ async fn dispatch_request(req: DaemonRequest, state: &Arc<DaemonState>) -> Daemo
                 }
             }
             let is_grid = theme.tab_picker_layout == TabPickerLayout::Grid;
-            state
-                .tab_picker_grid
-                .store(is_grid, std::sync::atomic::Ordering::Relaxed);
-            {
-                let mut guard = state.sessions.lock().await;
-                for entry in guard.values_mut() {
-                    entry.engine.set_tab_picker_grid(is_grid);
-                }
-            }
+            state.set_tab_picker_grid(is_grid).await;
             DaemonResponse::Theme {
                 theme,
                 path: path.map(|p| p.display().to_string()),

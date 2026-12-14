@@ -31,8 +31,8 @@ const COLOR_FIELDS: Array<{ key: keyof ThemeConfig; label: string; desc: string 
   { key: "border_color", label: "描边边框色", desc: "1px 细边框颜色" },
   { key: "text_color", label: "主文本色", desc: "候选词与正文颜色" },
   { key: "muted_color", label: "次级提示色", desc: "序号与辅助标识颜色" },
-  { key: "accent_color", label: "高亮主题色", desc: "选中候选与流式图标色调" },
-  { key: "accent_text_color", label: "高亮反白色", desc: "选中项内部文字颜色" },
+  { key: "accent_color", label: "高亮主题色", desc: "选中候选与流式提示高亮色调" },
+  { key: "accent_text_color", label: "高亮反白色", desc: "选中候选内部文字颜色" },
   { key: "semantic_accent_color", label: "语义建议色", desc: "异步语义纠偏徽标色调" },
   { key: "keycap_bg", label: "键帽填充色", desc: "Tab / Alt ↵ 键帽底色" },
 ];

@@ -35,6 +35,7 @@ const FLAT_PAD: f64 = 1.0;
 const ICON_BOX: f64 = 20.0;
 const KEYCAP_H: f64 = 20.0;
 const ARROW_W: f64 = 14.0;
+const CHEVRON_W: f64 = 10.0;
 const DIVIDER_W: f64 = 1.0;
 
 #[allow(dead_code)]
@@ -772,6 +773,21 @@ fn draw_vector_arrow(cr: &Context, x: f64, center_y: f64, color: Rgba) {
     cr.stroke().ok();
 }
 
+/// Draws a subtle macOS-style pagination chevron (`‹` or `›`) centered vertically on `center_y`.
+fn draw_page_chevron(cr: &Context, x: f64, center_y: f64, right: bool, color: Rgba) {
+    let cx = x + CHEVRON_W / 2.0;
+    let dx = if right { 1.8 } else { -1.8 };
+    set_rgba(cr, color);
+    cr.set_line_width(1.3);
+    cr.set_line_cap(LineCap::Round);
+    cr.set_line_join(LineJoin::Round);
+    cr.new_path();
+    cr.move_to(cx - dx, center_y - 3.1);
+    cr.line_to(cx + dx, center_y);
+    cr.line_to(cx - dx, center_y + 3.1);
+    cr.stroke().ok();
+}
+
 /// Parses `"1/3"` into `(current_page, total_pages)` for pagination indicators.
 fn parse_page_fraction(label: Option<&str>) -> (usize, usize) {
     let Some(s) = label else {
@@ -916,11 +932,18 @@ pub fn render_capsule_argb(
     // Smaller custom radii scale smoothly down to 0px instead of being clamped to 8px.
     let inset = theme.padding_y.clamp(3.5, 6.0);
     let outer_radius = theme.border_radius.clamp(0.0, 20.0);
+    let inner_radius = if outer_radius <= 0.0 {
+        0.0
+    } else {
+        (outer_radius - inset).max((outer_radius * 0.5).min(5.0))
+    };
 
     // Exact macOS pill height (~28px inside ~36px outer bar -> 28/36 = 0.78 ratio!)
     let pill_h = (ref_h + 6.0).max(28.0).round();
     let seg_gap = theme.item_gap.clamp(5.0, 12.0);
+    let cell_pad_x = 9.0;
     let cell_num_gap = 4.0;
+    let cell_gap = 3.0;
 
     let (panel_w, panel_h) = match content {
         PopupContent::Hidden => {
@@ -990,6 +1013,8 @@ pub fn render_capsule_argb(
         }
         PopupContent::Candidates {
             candidates,
+            page_label,
+            show_page_keys,
             grid,
             ..
         } => {
@@ -1013,7 +1038,7 @@ pub fn render_capsule_argb(
                         &mcr,
                         &theme.font_family,
                         theme.font_size,
-                        pango::Weight::Medium,
+                        pango::Weight::Normal,
                         &c.text,
                     );
                     let cw = grid_pad_x * 2.0
@@ -1027,8 +1052,8 @@ pub fn render_capsule_argb(
                 let ph = (row_h * rows as f64).ceil();
                 (pw, ph)
             } else {
-                // Clean full-bleed horizontal candidate bar (matches stream capsule & 9-grid)
-                let bar_pad_x = 11.0;
+                // 1:1 macOS Native Horizontal Candidate Bar:
+                // Starts directly at `inset` (4px) so candidate #1's blue pill nests concentrically!
                 let mut inner_w = 0.0;
                 for (idx, c) in candidates.iter().enumerate() {
                     let num_str = format!("{}", idx + 1);
@@ -1043,16 +1068,43 @@ pub fn render_capsule_argb(
                         &mcr,
                         &theme.font_family,
                         theme.font_size,
-                        pango::Weight::Medium,
+                        pango::Weight::Normal,
                         &c.text,
                     );
-                    let cell_w = bar_pad_x * 2.0
+                    let cell_w = cell_pad_x * 2.0
                         + num_lay.pixel_size().0 as f64
                         + cell_num_gap
                         + txt_lay.pixel_size().0 as f64;
+                    if idx > 0 {
+                        inner_w += cell_gap;
+                    }
                     inner_w += cell_w;
                 }
-                let pw = inner_w.clamp(90.0, 2400.0).ceil();
+                // Only render the functional multi-page indicator (`‹ 1/3 ›`) when there are >1 pages;
+                // on single-page bars keep clean symmetric concentric inset with zero dead icons.
+                let (_, total_pages) = parse_page_fraction(page_label.as_deref());
+                let show_pager = *show_page_keys || total_pages > 1;
+                if show_pager {
+                    let lbl = page_label.as_deref().unwrap_or("1/2");
+                    let p_lay = make_layout(
+                        &mcr,
+                        &theme.font_family,
+                        theme.badge_font_size,
+                        pango::Weight::Normal,
+                        lbl,
+                    );
+                    let pager_lead = if candidates.is_empty() { 0.0 } else { 5.0 };
+                    inner_w += pager_lead
+                        + DIVIDER_W
+                        + 5.0
+                        + CHEVRON_W
+                        + 2.0
+                        + p_lay.pixel_size().0 as f64
+                        + 2.0
+                        + CHEVRON_W
+                        + 4.0;
+                }
+                let pw = (inset * 2.0 + inner_w).clamp(90.0, 2400.0).ceil();
                 let ph = (inset * 2.0 + pill_h).ceil();
                 (pw, ph)
             }
@@ -1064,6 +1116,7 @@ pub fn render_capsule_argb(
         PopupContent::Candidates {
             page_label,
             show_page_keys,
+            grid: true,
             ..
         } if *show_page_keys || parse_page_fraction(page_label.as_deref()).1 > 1
     );
@@ -1073,7 +1126,11 @@ pub fn render_capsule_argb(
         (FLAT_PAD, FLAT_PAD, FLAT_PAD)
     };
     let pad_bottom = if has_floating_dots {
-        base_pad_bottom.max(12.0)
+        if theme.shadow {
+            base_pad_bottom.max(17.0)
+        } else {
+            base_pad_bottom.max(13.0)
+        }
     } else {
         base_pad_bottom
     };
@@ -1253,8 +1310,14 @@ pub fn render_capsule_argb(
                     let col_w = panel_w / (cols as f64);
                     let grid_h = row_h * (rows as f64);
                     let clip_inset = theme.border_width.clamp(0.5, 2.0).max(0.75);
+                    let cell_inset = 3.0;
+                    let cell_radius = if outer_radius <= 0.0 {
+                        0.0
+                    } else {
+                        (outer_radius - cell_inset).clamp(3.0, 6.0)
+                    };
 
-                    // Clipped interior: full-bleed soft accent highlight for selected cell + hairline grid lines
+                    // Clipped interior: hairline grid dividers + concentric solid accent pill on selected cell
                     cr.save()?;
                     draw_rounded_rect(
                         &cr,
@@ -1265,19 +1328,6 @@ pub fn render_capsule_argb(
                         (outer_radius - clip_inset).max(0.0),
                     );
                     cr.clip();
-
-                    if *selected_index < candidates.len() {
-                        let sel_r = *selected_index / cols;
-                        let sel_c = *selected_index % cols;
-                        let cell_x = px + (sel_c as f64) * col_w;
-                        let cell_y = py + (sel_r as f64) * row_h;
-                        cr.rectangle(cell_x, cell_y, col_w, row_h);
-                        set_rgba(
-                            &cr,
-                            with_alpha(theme.accent_rgba(), if light { 0.14 } else { 0.22 }),
-                        );
-                        cr.fill()?;
-                    }
 
                     // Crisp 1px interior grid dividers
                     set_rgba(&cr, with_alpha(theme.border_rgba(), 0.45));
@@ -1293,6 +1343,23 @@ pub fn render_capsule_argb(
                         cr.move_to(px, ly);
                         cr.line_to(px + panel_w, ly);
                         cr.stroke()?;
+                    }
+
+                    if *selected_index < candidates.len() {
+                        let sel_r = *selected_index / cols;
+                        let sel_c = *selected_index % cols;
+                        let cell_x = px + (sel_c as f64) * col_w;
+                        let cell_y = py + (sel_r as f64) * row_h;
+                        draw_rounded_rect(
+                            &cr,
+                            cell_x + cell_inset,
+                            cell_y + cell_inset,
+                            (col_w - cell_inset * 2.0).max(1.0),
+                            (row_h - cell_inset * 2.0).max(1.0),
+                            cell_radius,
+                        );
+                        set_rgba(&cr, theme.accent_rgba());
+                        cr.fill()?;
                     }
                     cr.restore()?;
 
@@ -1318,17 +1385,13 @@ pub fn render_capsule_argb(
                             &cr,
                             &theme.font_family,
                             theme.font_size,
-                            if selected {
-                                pango::Weight::Medium
-                            } else {
-                                pango::Weight::Normal
-                            },
+                            pango::Weight::Normal,
                             &cand.text,
                         );
                         let nw = num_lay.pixel_size().0 as f64;
 
                         let num_col = if selected {
-                            with_alpha(theme.accent_rgba(), 0.72)
+                            with_alpha(theme.accent_text_rgba(), 0.88)
                         } else {
                             theme.muted_rgba()
                         };
@@ -1336,7 +1399,7 @@ pub fn render_capsule_argb(
                         draw_text_on_baseline(&cr, &num_lay, cell_x + grid_pad_x, cell_baseline_y);
 
                         let txt_col = if selected {
-                            theme.accent_rgba()
+                            theme.accent_text_rgba()
                         } else {
                             theme.text_rgba()
                         };
@@ -1349,28 +1412,24 @@ pub fn render_capsule_argb(
                         );
                     }
 
-                    // Floating small round page indicator dots outside below the box
+                    // Floating small round page indicator dots outside below the grid box
                     if show_pager {
+                        let dot_cy = py + panel_h + if theme.shadow { 9.5 } else { 7.0 };
                         draw_floating_page_dots(
                             &cr,
                             theme,
                             px,
                             panel_w,
-                            py + panel_h + 7.0,
+                            dot_cy,
                             cur_page,
                             total_pages,
                             light,
                         )?;
                     }
                 } else {
-                    // Clean full-bleed horizontal candidate bar (matches stream capsule & 9-grid)
-                    let bar_pad_x = 11.0;
-                    let clip_inset = theme.border_width.clamp(0.5, 2.0).max(0.75);
+                    // Exact concentric starting x = px + inset (matches top/bottom inset = 4px!)
+                    let mut x = px + inset;
 
-                    // Pre-measure cells so selected highlight & micro-dividers clip cleanly inside border
-                    let mut cells: Vec<(f64, f64, pango::Layout, pango::Layout, f64)> =
-                        Vec::with_capacity(candidates.len());
-                    let mut cur_x = px;
                     for (idx, cand) in candidates.iter().enumerate() {
                         let selected = idx == *selected_index;
                         let num_str = format!("{}", idx + 1);
@@ -1385,97 +1444,95 @@ pub fn render_capsule_argb(
                             &cr,
                             &theme.font_family,
                             theme.font_size,
-                            if selected {
-                                pango::Weight::Medium
-                            } else {
-                                pango::Weight::Normal
-                            },
+                            pango::Weight::Normal,
                             &cand.text,
                         );
                         let nw = num_lay.pixel_size().0 as f64;
                         let tw = txt_lay.pixel_size().0 as f64;
-                        let cell_w = bar_pad_x * 2.0 + nw + cell_num_gap + tw;
-                        cells.push((cur_x, cell_w, num_lay, txt_lay, nw));
-                        cur_x += cell_w;
-                    }
+                        let cell_w = cell_pad_x * 2.0 + nw + cell_num_gap + tw;
 
-                    // Clipped interior: full-bleed soft accent tint on selected cell + subtle dividers
-                    cr.save()?;
-                    draw_rounded_rect(
-                        &cr,
-                        px + clip_inset,
-                        py + clip_inset,
-                        (panel_w - clip_inset * 2.0).max(1.0),
-                        (panel_h - clip_inset * 2.0).max(1.0),
-                        (outer_radius - clip_inset).max(0.0),
-                    );
-                    cr.clip();
-
-                    if let Some(&(sel_x, sel_w, _, _, _)) = cells.get(*selected_index) {
-                        let fill_w = if *selected_index + 1 == cells.len() {
-                            (px + panel_w - sel_x).max(sel_w)
-                        } else {
-                            sel_w
-                        };
-                        cr.rectangle(sel_x, py, fill_w, panel_h);
-                        set_rgba(
-                            &cr,
-                            with_alpha(theme.accent_rgba(), if light { 0.14 } else { 0.22 }),
-                        );
-                        cr.fill()?;
-                    }
-
-                    // Subtle vertical micro-dividers between unselected adjacent items
-                    set_rgba(&cr, with_alpha(theme.border_rgba(), 0.32));
-                    cr.set_line_width(1.0);
-                    for idx in 1..cells.len() {
-                        if idx == *selected_index || idx - 1 == *selected_index {
-                            continue;
+                        if selected {
+                            draw_rounded_rect(
+                                &cr,
+                                x,
+                                py + inset,
+                                cell_w,
+                                pill_h,
+                                inner_radius,
+                            );
+                            set_rgba(&cr, theme.accent_rgba());
+                            cr.fill()?;
                         }
-                        let lx = cells[idx].0.round() + 0.5;
-                        cr.move_to(lx, py + 7.0);
-                        cr.line_to(lx, py + panel_h - 7.0);
-                        cr.stroke()?;
-                    }
-                    cr.restore()?;
 
-                    // Draw candidate numbers and text on exact optical baseline
-                    for (idx, (cell_x, _, num_lay, txt_lay, nw)) in cells.iter().enumerate() {
-                        let selected = idx == *selected_index;
+                        // Candidate index & text on the exact same optical baseline
                         let num_col = if selected {
-                            with_alpha(theme.accent_rgba(), 0.72)
+                            with_alpha(theme.accent_text_rgba(), 0.88)
                         } else {
                             theme.muted_rgba()
                         };
                         set_rgba(&cr, num_col);
-                        draw_text_on_baseline(&cr, num_lay, cell_x + bar_pad_x, baseline_y);
+                        draw_text_on_baseline(&cr, &num_lay, x + cell_pad_x, baseline_y);
 
                         let txt_col = if selected {
-                            theme.accent_rgba()
+                            theme.accent_text_rgba()
                         } else {
                             theme.text_rgba()
                         };
                         set_rgba(&cr, txt_col);
                         draw_text_on_baseline(
                             &cr,
-                            txt_lay,
-                            cell_x + bar_pad_x + nw + cell_num_gap,
+                            &txt_lay,
+                            x + cell_pad_x + nw + cell_num_gap,
                             baseline_y,
                         );
+
+                        x += cell_w + cell_gap;
                     }
 
-                    // Floating small round page indicator dots outside below the bar
+                    // Functional multi-page indicator (`‹ 1/3 ›`) ONLY when >1 page exists
                     if show_pager {
-                        draw_floating_page_dots(
+                        let mut px_cur = if candidates.is_empty() {
+                            x
+                        } else {
+                            x - cell_gap + 5.0
+                        };
+                        set_rgba(&cr, with_alpha(theme.border_rgba(), 0.90));
+                        cr.set_line_width(DIVIDER_W);
+                        cr.move_to(px_cur + 0.5, row_cy - 6.5);
+                        cr.line_to(px_cur + 0.5, row_cy + 6.5);
+                        cr.stroke()?;
+                        px_cur += DIVIDER_W + 5.0;
+
+                        let prev_col = with_alpha(
+                            theme.muted_rgba(),
+                            if cur_page > 1 { 0.95 } else { 0.30 },
+                        );
+                        let next_col = with_alpha(
+                            theme.muted_rgba(),
+                            if cur_page < total_pages { 0.95 } else { 0.30 },
+                        );
+                        draw_page_chevron(&cr, px_cur, row_cy, false, prev_col);
+                        px_cur += CHEVRON_W + 2.0;
+
+                        let lbl = page_label.as_deref().unwrap_or("1/2");
+                        let p_lay = make_layout(
                             &cr,
-                            theme,
-                            px,
-                            panel_w,
-                            py + panel_h + 7.0,
-                            cur_page,
-                            total_pages,
-                            light,
-                        )?;
+                            &theme.font_family,
+                            theme.badge_font_size,
+                            pango::Weight::Normal,
+                            lbl,
+                        );
+                        set_rgba(&cr, theme.muted_rgba());
+                        draw_text_on_baseline(&cr, &p_lay, px_cur, baseline_y);
+                        px_cur += p_lay.pixel_size().0 as f64 + 2.0;
+
+                        draw_page_chevron(&cr, px_cur, row_cy, true, next_col);
+                        debug_assert!(
+                            px_cur + CHEVRON_W <= px + panel_w - inset + 0.5,
+                            "pager overflow: right={} > panel_inner_right={}",
+                            px_cur + CHEVRON_W,
+                            px + panel_w - inset
+                        );
                     }
                 }
             }

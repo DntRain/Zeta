@@ -56,7 +56,7 @@ pub enum TabPickerLayout {
     /// Classic single-row horizontal bar (default).
     #[default]
     Bar,
-    /// Compact 3×3 nine-grid (`九宫格`) with bottom-edge page indicator segments.
+    /// Compact 3×3 nine-grid (`九宫格`) with floating page indicator dots.
     Grid,
 }
 
