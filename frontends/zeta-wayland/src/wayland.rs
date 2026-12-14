@@ -167,6 +167,27 @@ impl WaylandImeState {
         Ok(())
     }
 
+    pub fn cleanup(&mut self) {
+        self.hide_popup();
+        if self.active && self.has_active_preedit {
+            if let Some(ref im) = self.im {
+                im.set_preedit_string(String::new(), 0, 0);
+                im.commit(self.serial);
+            }
+            self.has_active_preedit = false;
+        }
+        if let Some(grab) = self.grab.take() {
+            grab.release();
+        }
+        if let Some(im) = self.im.take() {
+            im.destroy();
+        }
+        if let Some(vk) = self.vk.take() {
+            vk.destroy();
+        }
+        let _ = self.conn.flush();
+    }
+
     pub fn next_timer_deadline(&self) -> Option<Instant> {
         let mut earliest: Option<Instant> = None;
         if let Some(ref rep) = self.active_repeat {

@@ -117,7 +117,8 @@ fn main() -> Result<()> {
         anyhow::bail!("Wayland seat already claimed by another IME (stop fcitx5 first)");
     }
 
-    let _tray_handle = tray::spawn_waybar_tray(socket_path.clone());
+    let tray_handle = tray::spawn_waybar_tray(socket_path.clone());
+    let tray_quit_fd = tray_handle.as_ref().and_then(|h| h.quit_fd());
     let subscriber = PushSubscriber::spawn(socket_path.clone(), session_id.clone())?;
     let push_fd = subscriber.wake_fd();
     let mut last_theme_check = Instant::now();
@@ -130,7 +131,7 @@ fn main() -> Result<()> {
     );
 
     loop {
-        if state.should_exit {
+        if state.should_exit || tray_handle.as_ref().is_some_and(|h| h.quit_requested()) {
             break;
         }
 
@@ -160,6 +161,11 @@ fn main() -> Result<()> {
                 events: libc::POLLIN,
                 revents: 0,
             },
+            libc::pollfd {
+                fd: tray_quit_fd.unwrap_or(-1),
+                events: libc::POLLIN,
+                revents: 0,
+            },
         ];
 
         let rc = unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as libc::nfds_t, timeout_ms) };
@@ -186,6 +192,13 @@ fn main() -> Result<()> {
             drop(read_guard);
         }
 
+        if (fds[2].revents & libc::POLLIN) != 0
+            || tray_handle.as_ref().is_some_and(|h| h.quit_requested())
+        {
+            tracing::info!("shutting down zeta-wayland on user request");
+            break;
+        }
+
         if (fds[0].revents & (libc::POLLERR | libc::POLLHUP)) != 0 {
             tracing::info!("Wayland display disconnected");
             break;
@@ -207,9 +220,11 @@ fn main() -> Result<()> {
         }
     }
 
+    state.cleanup();
     let _ = state.client.request(&zeta_protocol::DaemonRequest::CloseSession {
         session_id: state.session_id.clone(),
     });
+    drop(tray_handle);
     Ok(())
 }
 
