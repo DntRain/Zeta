@@ -161,7 +161,7 @@ impl PushSubscriber {
     }
 }
 
-fn make_nonblocking_pipe() -> anyhow::Result<(OwnedFd, OwnedFd)> {
+pub(crate) fn make_nonblocking_pipe() -> anyhow::Result<(OwnedFd, OwnedFd)> {
     use std::os::unix::io::FromRawFd;
     let mut fds = [0 as libc::c_int; 2];
     let rc = unsafe { libc::pipe2(fds.as_mut_ptr(), libc::O_CLOEXEC | libc::O_NONBLOCK) };

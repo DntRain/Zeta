@@ -1,5 +1,7 @@
+use std::os::unix::io::{AsRawFd, OwnedFd, RawFd};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -10,13 +12,53 @@ use ksni::{Category, Icon, MenuItem, OfflineReason, Status, ToolTip, Tray};
 use zeta_core::{InputMode, SemanticApplyMode};
 use zeta_protocol::{DaemonRequest, DaemonResponse, RuntimeConfigPatch};
 
-use crate::client::DaemonClient;
+use crate::client::{DaemonClient, make_nonblocking_pipe};
+
+struct QuitSignal {
+    requested: AtomicBool,
+    wake_write_fd: Option<OwnedFd>,
+}
+
+impl QuitSignal {
+    fn new(wake_write_fd: Option<OwnedFd>) -> Self {
+        Self {
+            requested: AtomicBool::new(false),
+            wake_write_fd,
+        }
+    }
+
+    fn request_quit(&self) {
+        self.requested.store(true, Ordering::SeqCst);
+        if let Some(ref fd) = self.wake_write_fd {
+            let byte = [1u8];
+            unsafe {
+                libc::write(fd.as_raw_fd(), byte.as_ptr() as *const libc::c_void, 1);
+            }
+        }
+    }
+
+    fn is_requested(&self) -> bool {
+        self.requested.load(Ordering::SeqCst)
+    }
+}
 
 /// Lifecycle handle for Zeta's resilient StatusNotifierItem tray supervisor.
 /// Dropping this handle cleanly unregisters the tray item and joins the background thread.
 pub struct ZetaTrayHandle {
     coordinator: Arc<TrayCoordinator>,
+    quit_signal: Arc<QuitSignal>,
+    quit_read_fd: Option<OwnedFd>,
     thread: Option<JoinHandle<()>>,
+}
+
+impl ZetaTrayHandle {
+    pub fn quit_fd(&self) -> Option<RawFd> {
+        self.quit_read_fd.as_ref().map(|fd| fd.as_raw_fd())
+    }
+
+    pub fn quit_requested(&self) -> bool {
+        self.quit_signal.is_requested()
+    }
 }
 
 impl Drop for ZetaTrayHandle {
@@ -108,10 +150,16 @@ struct ZetaTray {
     llm_profile: String,
     icons: Vec<Icon>,
     coordinator: Arc<TrayCoordinator>,
+    quit_signal: Arc<QuitSignal>,
 }
 
 impl ZetaTray {
-    fn new(socket_path: PathBuf, icons: Vec<Icon>, coordinator: Arc<TrayCoordinator>) -> Self {
+    fn new(
+        socket_path: PathBuf,
+        icons: Vec<Icon>,
+        coordinator: Arc<TrayCoordinator>,
+        quit_signal: Arc<QuitSignal>,
+    ) -> Self {
         let client = DaemonClient::new(socket_path);
         let mut tray = Self {
             client,
@@ -121,6 +169,7 @@ impl ZetaTray {
             llm_profile: "local".to_string(),
             icons,
             coordinator,
+            quit_signal,
         };
         tray.sync_from_daemon();
         tray
@@ -320,6 +369,15 @@ impl Tray for ZetaTray {
                 }),
                 ..Default::default()
             }),
+            MenuItem::Separator,
+            MenuItem::Standard(StandardItem {
+                label: "退出 Zeta".to_string(),
+                activate: Box::new(|this: &mut Self| {
+                    tracing::info!("quit requested from Waybar tray menu");
+                    this.quit_signal.request_quit();
+                }),
+                ..Default::default()
+            }),
         ]
     }
 
@@ -385,13 +443,19 @@ impl TraySessionHandle for KsniHandle {
 struct KsniBackend {
     socket_path: PathBuf,
     icons: Vec<Icon>,
+    quit_signal: Arc<QuitSignal>,
 }
 
 impl TrayBackend for KsniBackend {
     type Handle = KsniHandle;
 
     fn spawn(&mut self, coordinator: Arc<TrayCoordinator>) -> Result<Self::Handle, String> {
-        let tray = ZetaTray::new(self.socket_path.clone(), self.icons.clone(), coordinator);
+        let tray = ZetaTray::new(
+            self.socket_path.clone(),
+            self.icons.clone(),
+            coordinator,
+            self.quit_signal.clone(),
+        );
         tray.assume_sni_available(true)
             .spawn()
             .map(KsniHandle)
@@ -622,10 +686,19 @@ fn run_tray_supervisor<B: TrayBackend>(
 /// or restarts mid-session.
 pub fn spawn_waybar_tray(socket_path: PathBuf) -> Option<ZetaTrayHandle> {
     let coordinator = Arc::new(TrayCoordinator::new());
+    let (quit_read_fd, quit_write_fd) = match make_nonblocking_pipe() {
+        Ok((r, w)) => (Some(r), Some(w)),
+        Err(e) => {
+            tracing::warn!(error = %e, "could not create tray quit wakeup pipe");
+            (None, None)
+        }
+    };
+    let quit_signal = Arc::new(QuitSignal::new(quit_write_fd));
     let thread_coordinator = coordinator.clone();
     let backend = KsniBackend {
         socket_path,
         icons: vec![render_zeta_tray_icon(24), render_zeta_tray_icon(48)],
+        quit_signal: quit_signal.clone(),
     };
 
     match thread::Builder::new()
@@ -634,6 +707,8 @@ pub fn spawn_waybar_tray(socket_path: PathBuf) -> Option<ZetaTrayHandle> {
     {
         Ok(thread) => Some(ZetaTrayHandle {
             coordinator,
+            quit_signal,
+            quit_read_fd,
             thread: Some(thread),
         }),
         Err(e) => {
@@ -952,5 +1027,45 @@ mod tests {
 
         coordinator.request_shutdown();
         join.join().unwrap();
+    }
+
+    #[test]
+    fn tray_menu_quit_item_sets_signal_and_wakes_pipe() {
+        let (read_fd, write_fd) = make_nonblocking_pipe().unwrap();
+        let quit_signal = Arc::new(QuitSignal::new(Some(write_fd)));
+        let coordinator = Arc::new(TrayCoordinator::new());
+        let mut tray = ZetaTray {
+            client: DaemonClient::new(PathBuf::from("/nonexistent/zeta-test.sock")),
+            input_mode: InputMode::StreamReplace,
+            semantic_enabled: true,
+            semantic_apply_mode: SemanticApplyMode::Suggest,
+            llm_profile: "local".to_string(),
+            icons: Vec::new(),
+            coordinator,
+            quit_signal: quit_signal.clone(),
+        };
+
+        let mut items = tray.menu();
+        let quit_item = items.pop().expect("tray menu should not be empty");
+        match quit_item {
+            MenuItem::Standard(item) => {
+                assert_eq!(item.label, "退出 Zeta");
+                assert!(!quit_signal.is_requested());
+                (item.activate)(&mut tray);
+                assert!(quit_signal.is_requested());
+            }
+            _ => panic!("last tray menu item should be the Quit StandardItem"),
+        }
+
+        let mut buf = [0u8; 4];
+        let n = unsafe {
+            libc::read(
+                read_fd.as_raw_fd(),
+                buf.as_mut_ptr() as *mut libc::c_void,
+                buf.len(),
+            )
+        };
+        assert_eq!(n, 1);
+        assert_eq!(buf[0], 1);
     }
 }
