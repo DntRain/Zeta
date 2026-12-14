@@ -10,8 +10,10 @@ import {
   Download,
   Keyboard,
   Loader2,
+  Moon,
   Palette,
   Sparkles,
+  Sun,
   WifiOff,
   X,
 } from "lucide-react";
@@ -36,6 +38,8 @@ interface Props {
   models: ModelsOverviewDto | null;
   theme: ThemeConfig;
   mirror: DownloadMirror;
+  appearance: "light" | "dark";
+  onToggleAppearance: () => void;
   onInstallRimeDict: (includeWanxiang: boolean) => Promise<void>;
   onInstallLlamaRuntime: (backend: RuntimeBackend) => Promise<void>;
   onDownloadModel: (modelId: string) => Promise<void>;
@@ -103,6 +107,8 @@ export function OnboardingWizard({
   models,
   theme,
   mirror,
+  appearance,
+  onToggleAppearance,
   onInstallRimeDict,
   onInstallLlamaRuntime,
   onDownloadModel,
@@ -189,30 +195,58 @@ export function OnboardingWizard({
     }
   };
 
+  const isDark = appearance === "dark";
+  const okText = isDark ? "text-emerald-400" : "text-emerald-600";
+  const warnText = isDark ? "text-amber-400" : "text-amber-600";
+  const errText = isDark ? "text-red-400" : "text-red-600";
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
-      <div className="flex w-full max-w-[680px] flex-col overflow-hidden rounded-[14px] border border-white/[0.1] bg-[#141418] shadow-2xl">
+    <div
+      className={`fixed inset-0 z-50 flex items-center justify-center p-4 backdrop-blur-sm transition-colors ${
+        isDark ? "bg-black/75" : "bg-black/25"
+      }`}
+    >
+      <div
+        className={`flex w-full max-w-[700px] flex-col overflow-hidden rounded-2xl border border-border transition-colors ${
+          isDark
+            ? "bg-popover text-popover-foreground shadow-[0_24px_64px_rgba(0,0,0,0.58)]"
+            : "bg-background text-foreground shadow-[0_24px_64px_rgba(15,23,42,0.16)]"
+        }`}
+      >
         {/* Top Bar */}
-        <div className="flex items-center justify-between border-b border-white/[0.07] px-6 py-4">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-7 w-7 items-center justify-center rounded-[7px] bg-[#5085fb]/15 text-[#7aa2ff]">
+        <div className="flex items-center justify-between border-b border-border/70 px-6 py-4">
+          <div className="flex items-center gap-3">
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-border/70 bg-secondary text-primary">
               <Sparkles className="h-4 w-4" />
             </div>
             <div>
-              <h2 className="text-[14px] font-semibold text-white">欢迎使用 Zeta 输入法</h2>
-              <p className="text-[11.5px] text-[#8e8e98]">
+              <h2 className="text-[14.5px] font-semibold tracking-tight text-foreground">
+                欢迎使用 Zeta 输入法
+              </h2>
+              <p className="text-[12px] text-muted-foreground">
                 3 步完成词库、AI 模型与外观配置（随时可在设置中调整）
               </p>
             </div>
           </div>
-          <Button size="xs" variant="ghost" onClick={onComplete}>
-            <X className="h-3.5 w-3.5" />
-            跳过引导
-          </Button>
+          <div className="flex items-center gap-1.5">
+            <Button
+              size="xs"
+              variant="outline"
+              onClick={onToggleAppearance}
+              title={isDark ? "切换到浅色主题" : "切换到深色主题"}
+            >
+              {isDark ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
+              {isDark ? "浅色" : "深色"}
+            </Button>
+            <Button size="xs" variant="ghost" onClick={onComplete}>
+              <X className="h-3.5 w-3.5" />
+              跳过引导
+            </Button>
+          </div>
         </div>
 
         {/* Step Indicator */}
-        <div className="grid grid-cols-3 border-b border-white/[0.06] bg-[#111114] px-6 py-2.5 text-[12px]">
+        <div className="grid grid-cols-3 gap-1.5 border-b border-border/70 bg-sidebar px-6 py-2.5 text-[12px]">
           {[
             { num: 1 as const, label: "1. 词库与环境", icon: BookOpen },
             { num: 2 as const, label: "2. AI 推理模型", icon: Cpu },
@@ -223,13 +257,16 @@ export function OnboardingWizard({
             return (
               <button
                 key={num}
+                type="button"
                 onClick={() => setStep(num)}
-                className={`flex items-center justify-center gap-1.5 rounded-[6px] py-1 transition-colors ${
+                className={`flex items-center justify-center gap-1.5 rounded-lg py-1.5 transition-colors ${
                   active
-                    ? "bg-white/[0.07] font-medium text-white"
+                    ? isDark
+                      ? "border border-border/70 bg-sidebar-row-selected font-medium text-foreground"
+                      : "border border-border/70 bg-background font-medium text-foreground shadow-2xs"
                     : done
-                      ? "text-emerald-400"
-                      : "text-[#6d6d78] hover:text-[#a1a1aa]"
+                      ? `${okText} hover:bg-sidebar-row-hover`
+                      : "text-muted-foreground hover:bg-sidebar-row-hover hover:text-foreground"
                 }`}
               >
                 {done ? <Check className="h-3.5 w-3.5" /> : <Icon className="h-3.5 w-3.5" />}
@@ -244,48 +281,49 @@ export function OnboardingWizard({
           {step === 1 && (
             <>
               <div className="grid grid-cols-2 gap-3">
-                <div className="rounded-[10px] border border-white/[0.08] bg-[#19191f] p-3.5">
-                  <div className="flex items-center justify-between text-[12px] text-[#a1a1aa]">
+                <div className="rounded-xl border border-border/80 bg-card p-3.5">
+                  <div className="flex items-center justify-between text-[12px] text-muted-foreground">
                     <span>守护进程 & 窗口感知</span>
-                    <span className="flex items-center gap-1 text-emerald-400">
+                    <span className={`flex items-center gap-1 font-medium ${okText}`}>
                       <CheckCircle2 className="h-3.5 w-3.5" />
                       在线
                     </span>
                   </div>
-                  <div className="mt-1.5 font-mono text-[12px] text-white">
+                  <div className="mt-1.5 font-mono text-[12px] text-foreground">
                     {status ? `${status.window_tracker} · ${status.pinyin_engine}` : "连接中..."}
                   </div>
                 </div>
-                <div className="rounded-[10px] border border-white/[0.08] bg-[#19191f] p-3.5">
-                  <div className="flex items-center justify-between text-[12px] text-[#a1a1aa]">
+                <div className="rounded-xl border border-border/80 bg-card p-3.5">
+                  <div className="flex items-center justify-between text-[12px] text-muted-foreground">
                     <span>中文词库方案</span>
                     <span
-                      className={`text-[11.5px] ${
-                        assets?.rime_ice_installed ? "text-emerald-400" : "text-amber-400"
+                      className={`text-[11.5px] font-medium ${
+                        assets?.rime_ice_installed ? okText : warnText
                       }`}
                     >
                       {assets?.rime_ice_installed ? "雾凇拼音已就绪" : "建议安装雾凇拼音"}
                     </span>
                   </div>
-                  <div className="mt-1.5 truncate font-mono text-[12px] text-white">
+                  <div className="mt-1.5 truncate font-mono text-[12px] text-foreground">
                     {assets?.rime_schema || "pinyin_simp"}
                     {assets?.wanxiang_gram_installed ? " + 万象模型" : ""}
                   </div>
                 </div>
               </div>
 
-              <div className="rounded-[10px] border border-white/[0.08] bg-[#19191f] p-4 space-y-3">
+              <div className="rounded-xl border border-border/80 bg-card p-4 space-y-3">
                 <div className="flex items-start justify-between gap-4">
                   <div>
-                    <h3 className="text-[13px] font-medium text-white">
+                    <h3 className="text-[13px] font-medium text-foreground">
                       雾凇拼音 (rime-ice) + 万象语言模型
                     </h3>
-                    <p className="mt-1 text-[12px] text-[#8e8e98]">
+                    <p className="mt-1 text-[12px] text-muted-foreground">
                       显著提升长句首选准确率与现代词汇覆盖（下载至{" "}
-                      <span className="font-mono text-[#b4b4be]">
+                      <span className="font-mono text-foreground/85">
                         {assets?.rime_ice_dir || "~/.local/share/zeta/rime-ice"}
                       </span>
-                      ）。Arch 用户也可直接安装 <span className="font-mono text-[#b4b4be]">rime-ice-git</span>。
+                      ）。Arch 用户也可直接安装{" "}
+                      <span className="font-mono text-foreground/85">rime-ice-git</span>。
                     </p>
                   </div>
                   <Button
@@ -305,19 +343,19 @@ export function OnboardingWizard({
                 </div>
 
                 {dictTaskActive && activeTask && (
-                  <div className="rounded-[8px] border border-white/[0.06] bg-[#121216] p-3 text-[12px]">
-                    <div className="flex items-center justify-between text-[#d4d4d8]">
+                  <div className="rounded-lg border border-border/70 bg-muted/60 p-3 text-[12px]">
+                    <div className="flex items-center justify-between text-foreground">
                       <span>{activeTask.message}</span>
                       {activeTask.total_bytes > 0 && (
-                        <span className="font-mono text-[11px] text-[#8e8e98]">
+                        <span className="font-mono text-[11px] text-muted-foreground">
                           {formatMb(activeTask.downloaded_bytes)} / {formatMb(activeTask.total_bytes)}
                         </span>
                       )}
                     </div>
                     {activeTask.total_bytes > 0 && (
-                      <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-white/[0.08]">
+                      <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-secondary">
                         <div
-                          className="h-full bg-[#5085fb] transition-all"
+                          className="h-full bg-primary transition-all"
                           style={{
                             width: `${Math.min(
                               100,
@@ -328,7 +366,7 @@ export function OnboardingWizard({
                       </div>
                     )}
                     {activeTask.error && (
-                      <p className="mt-1.5 text-[11.5px] text-red-400">{activeTask.error}</p>
+                      <p className={`mt-1.5 text-[11.5px] ${errText}`}>{activeTask.error}</p>
                     )}
                   </div>
                 )}
@@ -363,38 +401,41 @@ export function OnboardingWizard({
                   return (
                     <button
                       key={id}
+                      type="button"
                       onClick={() => setAiChoice(id)}
-                      className={`flex flex-col items-start rounded-[10px] border p-3.5 text-left transition-colors ${
+                      className={`flex flex-col items-start rounded-xl border p-3.5 text-left transition-colors ${
                         selected
-                          ? "border-[#5085fb] bg-[#5085fb]/10"
-                          : "border-white/[0.08] bg-[#19191f] hover:border-white/[0.16]"
+                          ? "border-primary bg-sidebar-row-selected text-foreground"
+                          : "border-border/80 bg-card hover:bg-sidebar-row-hover"
                       }`}
                     >
                       <Icon
-                        className={`h-4 w-4 ${selected ? "text-[#7aa2ff]" : "text-[#8e8e98]"}`}
+                        className={`h-4 w-4 ${selected ? "text-primary" : "text-muted-foreground"}`}
                       />
-                      <div className="mt-2 text-[12.5px] font-medium text-white">{title}</div>
-                      <div className="mt-1 text-[11px] leading-relaxed text-[#8e8e98]">{desc}</div>
+                      <div className="mt-2 text-[12.5px] font-medium text-foreground">{title}</div>
+                      <div className="mt-1 text-[11.5px] leading-relaxed text-muted-foreground">
+                        {desc}
+                      </div>
                     </button>
                   );
                 })}
               </div>
 
               {aiChoice === "managed" && (
-                <div className="space-y-3 rounded-[10px] border border-white/[0.08] bg-[#19191f] p-4">
+                <div className="space-y-3 rounded-xl border border-border/80 bg-card p-4">
                   <div className="flex items-center justify-between gap-3">
                     <div>
-                      <div className="text-[12.5px] font-medium text-white">
+                      <div className="text-[12.5px] font-medium text-foreground">
                         ① 推理运行时 (llama-server)
                       </div>
-                      <div className="text-[11.5px] text-[#8e8e98]">
+                      <div className="text-[11.5px] text-muted-foreground">
                         {models?.server_bin_found
                           ? `已就绪：${models.server_bin_path}`
                           : "将自动从 llama.cpp 官方发布拉取（自动匹配 Vulkan/CPU）"}
                       </div>
                     </div>
                     {models?.server_bin_found ? (
-                      <span className="flex items-center gap-1 text-[12px] text-emerald-400">
+                      <span className={`flex items-center gap-1 text-[12px] font-medium ${okText}`}>
                         <CheckCircle2 className="h-3.5 w-3.5" />
                         已安装
                       </span>
@@ -415,37 +456,38 @@ export function OnboardingWizard({
                   </div>
 
                   {runtimeTaskActive && activeTask && (
-                    <div className="rounded-[8px] border border-white/[0.06] bg-[#121216] p-2.5 text-[11.5px] text-[#d4d4d8]">
+                    <div className="rounded-lg border border-border/70 bg-muted/60 p-2.5 text-[11.5px] text-foreground">
                       <div className="flex items-center justify-between">
                         <span>{activeTask.message}</span>
                         {activeTask.total_bytes > 0 && (
-                          <span className="font-mono text-[#8e8e98]">
+                          <span className="font-mono text-muted-foreground">
                             {formatMb(activeTask.downloaded_bytes)} /{" "}
                             {formatMb(activeTask.total_bytes)}
                           </span>
                         )}
                       </div>
                       {activeTask.error && (
-                        <div className="mt-1 text-red-400">{activeTask.error}</div>
+                        <div className={`mt-1 ${errText}`}>{activeTask.error}</div>
                       )}
                     </div>
                   )}
 
-                  <div className="border-t border-white/[0.06] pt-3">
+                  <div className="border-t border-border/60 pt-3">
                     <div className="flex items-center justify-between gap-3">
                       <div>
-                        <div className="text-[12.5px] font-medium text-white">
+                        <div className="text-[12.5px] font-medium text-foreground">
                           ② 选择本地小模型（镜像：{mirror === "hf_mirror" ? "hf-mirror 国内镜像" : "HuggingFace"}）
                         </div>
                         <div className="mt-2 flex flex-wrap gap-2">
                           {(models?.models ?? []).map((m) => (
                             <button
                               key={m.entry.id}
+                              type="button"
                               onClick={() => setSelectedModelId(m.entry.id)}
-                              className={`rounded-[7px] border px-2.5 py-1.5 text-[11.5px] transition-colors ${
+                              className={`rounded-lg border px-2.5 py-1.5 text-[11.5px] transition-colors ${
                                 selectedModelId === m.entry.id
-                                  ? "border-[#5085fb] bg-[#5085fb]/15 text-white"
-                                  : "border-white/[0.08] bg-[#141418] text-[#a1a1aa]"
+                                  ? "border-primary bg-sidebar-row-selected font-medium text-foreground"
+                                  : "border-border/80 bg-background text-muted-foreground hover:text-foreground"
                               }`}
                             >
                               {m.entry.display_name} · {m.entry.size_mb}MB
@@ -456,7 +498,7 @@ export function OnboardingWizard({
                       </div>
                     </div>
                     <div className="mt-3 flex items-center justify-between gap-2">
-                      <span className="text-[11.5px] text-[#8e8e98]">
+                      <span className="text-[11.5px] text-muted-foreground">
                         {selectedModel?.entry.description}
                       </span>
                       {selectedModel?.installed ? (
@@ -482,9 +524,9 @@ export function OnboardingWizard({
                       )}
                     </div>
                     {modelDownloading && modelDl && (
-                      <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-white/[0.08]">
+                      <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-secondary">
                         <div
-                          className="h-full bg-[#5085fb] transition-all"
+                          className="h-full bg-primary transition-all"
                           style={{
                             width: `${
                               modelDl.total_bytes > 0
@@ -503,16 +545,17 @@ export function OnboardingWizard({
               )}
 
               {aiChoice === "api" && (
-                <div className="space-y-3 rounded-[10px] border border-white/[0.08] bg-[#19191f] p-4">
+                <div className="space-y-3 rounded-xl border border-border/80 bg-card p-4">
                   <div className="flex flex-wrap gap-1.5">
                     {QUICK_API_PRESETS.map((p) => (
                       <button
                         key={p.id}
+                        type="button"
                         onClick={() => handleSelectApiPreset(p.id)}
-                        className={`rounded-[6px] border px-2.5 py-1 text-[11.5px] ${
+                        className={`rounded-lg border px-2.5 py-1 text-[11.5px] transition-colors ${
                           apiPresetId === p.id
-                            ? "border-[#5085fb] bg-[#5085fb]/15 text-white"
-                            : "border-white/[0.08] bg-[#141418] text-[#a1a1aa]"
+                            ? "border-primary bg-sidebar-row-selected font-medium text-foreground"
+                            : "border-border/80 bg-background text-muted-foreground hover:text-foreground"
                         }`}
                       >
                         {p.label}
@@ -521,17 +564,17 @@ export function OnboardingWizard({
                   </div>
                   <div className="grid grid-cols-2 gap-2.5">
                     <div>
-                      <label className="mb-1 block text-[11px] text-[#8e8e98]">Base URL</label>
+                      <label className="mb-1 block text-[11.5px] text-muted-foreground">Base URL</label>
                       <Input value={apiBaseUrl} onChange={(e) => setApiBaseUrl(e.target.value)} />
                     </div>
                     <div>
-                      <label className="mb-1 block text-[11px] text-[#8e8e98]">Model ID</label>
+                      <label className="mb-1 block text-[11.5px] text-muted-foreground">Model ID</label>
                       <Input value={apiModel} onChange={(e) => setApiModel(e.target.value)} />
                     </div>
                   </div>
                   {!currentPreset.is_local && (
                     <div>
-                      <label className="mb-1 block text-[11px] text-[#8e8e98]">
+                      <label className="mb-1 block text-[11.5px] text-muted-foreground">
                         API Key（留空则自动读取环境变量）
                       </label>
                       <Input
@@ -543,7 +586,7 @@ export function OnboardingWizard({
                     </div>
                   )}
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11.5px] text-[#a1a1aa]">{probeMsg ?? ""}</span>
+                    <span className="text-[11.5px] text-muted-foreground">{probeMsg ?? ""}</span>
                     <Button size="xs" disabled={savingApi} onClick={handleSaveApiProfile}>
                       {savingApi && <Loader2 className="h-3 w-3 animate-spin" />}
                       保存并测试连接
@@ -553,7 +596,7 @@ export function OnboardingWizard({
               )}
 
               {aiChoice === "offline" && (
-                <div className="rounded-[10px] border border-white/[0.08] bg-[#19191f] p-4 text-[12px] text-[#a1a1aa]">
+                <div className="rounded-xl border border-border/80 bg-card p-4 text-[12.5px] leading-relaxed text-muted-foreground">
                   纯离线模式下，Zeta 仅使用本地 L0 代码/终端自动直通 + L1 Rime 混合拼音引擎，响应低于
                   1ms，完全不访问网络。随时可以在「AI 模型」页开启本地或云端模型。
                 </div>
@@ -564,22 +607,24 @@ export function OnboardingWizard({
           {step === 3 && (
             <>
               <div className="space-y-2.5">
-                <div className="text-[12.5px] font-medium text-white">选择悬浮胶囊主题</div>
+                <div className="text-[12.5px] font-medium text-foreground">选择悬浮胶囊主题</div>
                 <div className="grid grid-cols-3 gap-2.5">
                   {Object.entries(THEME_PRESETS).map(([key, preset]) => {
                     const active = theme.preset === key;
                     return (
                       <button
                         key={key}
+                        type="button"
                         onClick={() => onApplyThemePreset(key)}
-                        className={`rounded-[10px] border p-3 text-left transition-colors ${
+                        className={`rounded-xl border p-3 text-left transition-colors ${
                           active
-                            ? "border-[#5085fb] bg-[#5085fb]/10"
-                            : "border-white/[0.08] bg-[#19191f] hover:border-white/[0.16]"
+                            ? "border-primary bg-sidebar-row-selected"
+                            : "border-border/80 bg-card hover:bg-sidebar-row-hover"
                         }`}
                       >
                         <div
-                          className="flex items-center gap-1.5 rounded-[7px] border px-2 py-1 text-[11px]"
+                          data-capsule-stage="true"
+                          className="flex items-center gap-1.5 rounded-lg border px-2 py-1 text-[11px]"
                           style={{
                             background: preset.background,
                             borderColor: preset.border_color,
@@ -597,7 +642,7 @@ export function OnboardingWizard({
                           </span>
                           <span style={{ color: preset.muted_color }}>2 拟好</span>
                         </div>
-                        <div className="mt-2 text-[11.5px] font-medium text-[#e4e4e7]">
+                        <div className="mt-2 text-[11.5px] font-medium text-foreground">
                           {THEME_LABELS[key] ?? key}
                         </div>
                       </button>
@@ -606,12 +651,12 @@ export function OnboardingWizard({
                 </div>
               </div>
 
-              <div className="rounded-[10px] border border-white/[0.08] bg-[#19191f] p-4">
-                <div className="mb-2.5 flex items-center gap-1.5 text-[12.5px] font-medium text-white">
-                  <Keyboard className="h-3.5 w-3.5 text-[#7aa2ff]" />
+              <div className="rounded-xl border border-border/80 bg-card p-4">
+                <div className="mb-2.5 flex items-center gap-1.5 text-[12.5px] font-medium text-foreground">
+                  <Keyboard className="h-3.5 w-3.5 text-primary" />
                   <span>核心快捷键速览</span>
                 </div>
-                <div className="grid grid-cols-2 gap-2 text-[12px]">
+                <div className="grid grid-cols-2 gap-2.5 text-[12px]">
                   {[
                     { key: "Space", desc: "英文字母直接上屏，空格自动转中文/中英混排" },
                     { key: "Tab", desc: "替换后展开同音候选条（支持 1-9 / 翻页）" },
@@ -620,12 +665,12 @@ export function OnboardingWizard({
                   ].map((item) => (
                     <div
                       key={item.key}
-                      className="rounded-[7px] border border-white/[0.06] bg-[#131317] p-2.5"
+                      className="rounded-lg border border-border/70 bg-muted/60 p-2.5"
                     >
-                      <kbd className="rounded bg-white/[0.09] px-1.5 py-0.5 font-mono text-[11px] text-white">
-                        {item.key}
-                      </kbd>
-                      <p className="mt-1.5 text-[11.5px] text-[#8e8e98]">{item.desc}</p>
+                      <kbd className="kbd-cap">{item.key}</kbd>
+                      <p className="mt-1.5 text-[11.5px] leading-relaxed text-muted-foreground">
+                        {item.desc}
+                      </p>
                     </div>
                   ))}
                 </div>
@@ -635,7 +680,7 @@ export function OnboardingWizard({
         </div>
 
         {/* Footer Controls */}
-        <div className="flex items-center justify-between border-t border-white/[0.07] bg-[#111114] px-6 py-3.5">
+        <div className="flex items-center justify-between border-t border-border/70 bg-sidebar px-6 py-3.5">
           <div>
             {step > 1 && (
               <Button

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Activity,
   AlertCircle,
@@ -6,20 +6,29 @@ import {
   CheckCircle2,
   Cpu,
   HeartPulse,
+  Monitor,
   Moon,
   Palette,
   RefreshCw,
   RotateCcw,
+  Search,
   SlidersHorizontal,
   Sparkles,
   Sun,
+  X,
 } from "lucide-react";
 import logoUrl from "./assets/logo.png";
 import { api, THEME_PRESETS } from "./api";
+import {
+  applyT3Palette,
+  DEFAULT_PANEL_THEME,
+  type PanelThemeSettings,
+} from "./lib/t3Palette";
 import { DiagnosticsView } from "./components/DiagnosticsView";
 import { MemoryView } from "./components/MemoryView";
 import { ModelsView } from "./components/ModelsView";
 import { OnboardingWizard } from "./components/OnboardingWizard";
+import { PanelThemeView } from "./components/PanelThemeView";
 import { QuickSetupView } from "./components/QuickSetupView";
 import { TelemetryDashboard } from "./components/TelemetryDashboard";
 import { ThemeView } from "./components/ThemeView";
@@ -43,7 +52,14 @@ import type {
   ThemeConfig,
 } from "./types";
 
-type NavKey = "setup" | "models" | "theme" | "memory" | "telemetry" | "diagnostics";
+type NavKey =
+  | "setup"
+  | "models"
+  | "theme"
+  | "panel-theme"
+  | "memory"
+  | "telemetry"
+  | "diagnostics";
 
 interface NavItem {
   key: NavKey;
@@ -74,10 +90,18 @@ const NAV_ITEMS: NavItem[] = [
   {
     key: "theme",
     group: "settings",
-    label: "外观主题",
+    label: "胶囊外观",
     title: "悬浮胶囊外观",
     subtitle: "自定义候选条配色、字号、圆角并实时热更新",
     icon: Palette,
+  },
+  {
+    key: "panel-theme",
+    group: "settings",
+    label: "面板主题",
+    title: "控制面板主题",
+    subtitle: "设置控制中心明暗模式与表面着色风格",
+    icon: Monitor,
   },
   {
     key: "memory",
@@ -106,14 +130,35 @@ const NAV_ITEMS: NavItem[] = [
 ];
 
 export function App() {
-  const [uiTheme, setUiTheme] = useState<"dark" | "light">(() => {
+  const [panelTheme, setPanelTheme] = useState<PanelThemeSettings>(() => {
     try {
-      return window.localStorage.getItem("zeta-gui-ui-theme") === "light" ? "light" : "dark";
+      const raw = window.localStorage.getItem("zeta-gui-panel-theme");
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<PanelThemeSettings>;
+        return {
+          appearance: parsed.appearance === "dark" ? "dark" : "light",
+          tintMode:
+            parsed.tintMode === "accent" || parsed.tintMode === "custom"
+              ? parsed.tintMode
+              : "neutral",
+          customTintColor:
+            typeof parsed.customTintColor === "string" && /^#[0-9a-fA-F]{6}$/.test(parsed.customTintColor)
+              ? parsed.customTintColor
+              : DEFAULT_PANEL_THEME.customTintColor,
+        };
+      }
+      const legacy = window.localStorage.getItem("zeta-gui-ui-theme");
+      if (legacy === "dark" || legacy === "light") {
+        return { ...DEFAULT_PANEL_THEME, appearance: legacy };
+      }
     } catch {
-      return "dark";
+      // Ignore storage errors
     }
+    return DEFAULT_PANEL_THEME;
   });
   const [nav, setNav] = useState<NavKey>("setup");
+  const [navQuery, setNavQuery] = useState("");
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const [status, setStatus] = useState<DaemonStatus | null>(null);
   const [config, setConfig] = useState<ConfigSummary | null>(null);
   const [stats, setStats] = useState<StatsSnapshot | null>(null);
@@ -197,13 +242,37 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    document.documentElement.dataset.theme = uiTheme;
+    document.documentElement.dataset.theme = panelTheme.appearance;
+    const tintSource =
+      panelTheme.tintMode === "custom"
+        ? panelTheme.customTintColor
+        : theme.accent_color || "#5085fb";
+    applyT3Palette(tintSource, panelTheme.appearance, panelTheme.tintMode);
     try {
-      window.localStorage.setItem("zeta-gui-ui-theme", uiTheme);
+      window.localStorage.setItem("zeta-gui-panel-theme", JSON.stringify(panelTheme));
     } catch {
       // Ignore storage errors in restricted contexts
     }
-  }, [uiTheme]);
+  }, [panelTheme, theme.accent_color]);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing) return;
+      if (event.key !== "/" || event.metaKey || event.ctrlKey || event.altKey) return;
+      const target = event.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)
+      ) {
+        return;
+      }
+      event.preventDefault();
+      searchInputRef.current?.focus();
+      searchInputRef.current?.select();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
 
   useEffect(() => {
     void refreshCore();
@@ -506,8 +575,14 @@ export function App() {
   const themeDirty = JSON.stringify(theme) !== JSON.stringify(savedTheme);
   const wordsDirty = wordsContent !== savedWordsContent;
   const activeNav = NAV_ITEMS.find((n) => n.key === nav)!;
-  const settingsItems = NAV_ITEMS.filter((n) => n.group === "settings");
-  const monitorItems = NAV_ITEMS.filter((n) => n.group === "monitor");
+  const q = navQuery.trim().toLowerCase();
+  const matchesNav = (item: NavItem) =>
+    !q ||
+    item.label.toLowerCase().includes(q) ||
+    item.title.toLowerCase().includes(q) ||
+    item.subtitle.toLowerCase().includes(q);
+  const settingsItems = NAV_ITEMS.filter((n) => n.group === "settings" && matchesNav(n));
+  const monitorItems = NAV_ITEMS.filter((n) => n.group === "monitor" && matchesNav(n));
 
   const renderNavItem = ({ key, label, icon: Icon }: NavItem) => {
     const active = nav === key;
@@ -520,21 +595,26 @@ export function App() {
       <button
         key={key}
         type="button"
+        data-active={active}
         onClick={() => setNav(key)}
-        className={`flex w-full items-center justify-between rounded-[7px] px-2.5 py-1.5 text-[13px] transition-colors cursor-pointer ${
+        className={`flex h-9 w-full items-center justify-between gap-2.5 rounded-lg px-3 py-2 text-left text-[13.5px] font-medium transition-colors cursor-pointer ${
           active
-            ? "bg-white/[0.09] text-white font-medium"
-            : "text-[#9a9aa4] hover:bg-white/[0.045] hover:text-[#e4e4e7]"
+            ? "bg-sidebar-row-selected text-sidebar-foreground"
+            : "text-sidebar-muted-foreground/90 hover:bg-sidebar-row-hover hover:text-sidebar-foreground active:bg-sidebar-row-active"
         }`}
       >
         <span className="flex items-center gap-2.5 min-w-0">
-          <Icon className={`h-4 w-4 shrink-0 ${active ? "text-[#ececee]" : "text-[#757580]"}`} />
+          <Icon
+            className={`size-4 shrink-0 ${
+              active ? "text-sidebar-foreground" : "text-[var(--sidebar-icon-color)]"
+            }`}
+          />
           <span className="truncate">{label}</span>
         </span>
         {showDot && (
           <span
-            className={`h-1.5 w-1.5 rounded-full ${
-              key === "diagnostics" ? "bg-amber-400" : "bg-[#3b82f6]"
+            className={`size-1.5 shrink-0 rounded-full ${
+              key === "diagnostics" ? "bg-amber-500" : "bg-primary"
             }`}
           />
         )}
@@ -543,93 +623,146 @@ export function App() {
   };
 
   return (
-    <div className="relative flex h-screen w-screen overflow-hidden bg-[#111113] text-[#ececee] select-none">
-      {/* Clean macOS / Linear-style Sidebar */}
-      <aside className="flex w-[216px] shrink-0 flex-col border-r border-white/[0.07] bg-[#151517]">
-        {/* Brand with Actual Project Logo */}
-        <div className="flex h-13 items-center gap-2.5 px-4">
-          <img
-            src={logoUrl}
-            alt="Zeta"
-            className="h-6 w-6 shrink-0 rounded-[6px]"
-          />
-          <span className="text-[13.5px] font-semibold tracking-tight text-white">Zeta</span>
-          <span className="font-mono text-[11px] text-[#6d6d78]">v0.1</span>
+    <div className="relative flex h-screen w-screen overflow-hidden bg-background text-foreground select-none">
+      {/* Spacious T3 Code Sidebar */}
+      <aside className="flex w-[244px] shrink-0 flex-col border-r border-sidebar-border bg-sidebar">
+        {/* Top-Left Brand Header (Zeta bold + Type light + version badge) */}
+        <div className="flex h-13 shrink-0 items-center justify-between gap-2 px-4">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <img
+              src={logoUrl}
+              alt="ZetaType"
+              className="size-6 shrink-0 rounded-[7px] ring-1 ring-sidebar-border/80"
+            />
+            <span className="flex items-baseline text-[15px] leading-none tracking-[-0.02em] text-sidebar-foreground">
+              <span className="font-semibold">Zeta</span>
+              <span className="font-light text-sidebar-foreground/80">Type</span>
+            </span>
+          </div>
+          <span className="shrink-0 rounded-md border border-sidebar-border bg-sidebar-control-surface/80 px-1.5 py-0.5 font-mono text-[10.5px] font-medium leading-none text-sidebar-muted-foreground tabular-nums">
+            v0.1.1
+          </span>
+        </div>
+
+        {/* Sidebar Search Input with `/` Kbd */}
+        <div className="px-3 pb-2">
+          <div className="flex h-9 items-center gap-2.5 rounded-lg px-3 text-sidebar-muted-foreground focus-within:bg-sidebar-row-hover">
+            <Search className="size-4 shrink-0 text-[var(--sidebar-icon-color)]" />
+            <input
+              ref={searchInputRef}
+              type="text"
+              value={navQuery}
+              onChange={(e) => setNavQuery(e.target.value)}
+              placeholder="搜索设置"
+              aria-label="搜索设置"
+              className="min-w-0 flex-1 bg-transparent text-[13.5px] font-medium text-sidebar-foreground placeholder:text-sidebar-muted-foreground focus:outline-none"
+            />
+            {navQuery ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setNavQuery("");
+                  searchInputRef.current?.focus();
+                }}
+                className="inline-flex size-5 items-center justify-center rounded text-sidebar-muted-foreground hover:text-sidebar-foreground cursor-pointer"
+                aria-label="清除搜索"
+              >
+                <X className="size-3.5" />
+              </button>
+            ) : (
+              <span className="kbd-cap">/</span>
+            )}
+          </div>
         </div>
 
         {/* Navigation Groups */}
-        <nav className="flex-1 overflow-y-auto px-2.5 py-2 space-y-5">
-          <div className="space-y-0.5">
-            <div className="px-2.5 pb-1 text-[11px] font-medium text-[#6d6d78]">设置</div>
-            {settingsItems.map(renderNavItem)}
-          </div>
+        <nav className="flex-1 overflow-y-auto px-3 py-2.5 flex flex-col gap-6">
+          {settingsItems.length > 0 && (
+            <div className="flex flex-col gap-1">{settingsItems.map(renderNavItem)}</div>
+          )}
 
-          <div className="space-y-0.5">
-            <div className="px-2.5 pb-1 text-[11px] font-medium text-[#6d6d78]">监控</div>
-            {monitorItems.map(renderNavItem)}
-          </div>
+          {monitorItems.length > 0 && (
+            <div className="flex flex-col gap-1.5">
+              <h3 className="px-3 text-xs font-medium text-sidebar-muted-foreground/80">
+                监控与诊断
+              </h3>
+              <div className="flex flex-col gap-1">{monitorItems.map(renderNavItem)}</div>
+            </div>
+          )}
+
+          {settingsItems.length === 0 && monitorItems.length === 0 && (
+            <p className="px-3 py-8 text-center text-xs text-sidebar-muted-foreground">
+              未找到匹配项
+            </p>
+          )}
         </nav>
 
-        {/* Quiet Minimal Daemon Footer (No heavy card) */}
-        <div className="border-t border-white/[0.07] px-3.5 py-3 space-y-2">
-          <div className="flex items-center justify-between text-[11.5px]">
-            <span className="flex items-center gap-1.5 text-[#a1a1aa]">
-              <span
-                className={`h-1.5 w-1.5 rounded-full ${
-                  status ? "bg-emerald-400" : "bg-red-400"
-                }`}
-              />
-              {status ? "服务在线" : "服务离线"}
+        {/* Relaxed Footer with Daemon Status & Quick Actions */}
+        <div className="flex items-center justify-between gap-2 border-t border-sidebar-border/60 px-4 py-3">
+          <span className="flex items-center gap-2 text-xs text-sidebar-muted-foreground min-w-0">
+            <span
+              className={`size-1.5 shrink-0 rounded-full ${
+                status ? "bg-emerald-500" : "bg-red-500"
+              }`}
+            />
+            <span className="truncate font-mono text-[11.5px]">
+              {status ? `${status.pinyin_engine} · ${status.active_sessions}` : "服务离线"}
             </span>
-            <span className="font-mono text-[11px] text-[#757580]">
-              {status ? `${status.pinyin_engine} · ${status.active_sessions}` : "—"}
-            </span>
+          </span>
+
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              onClick={() => setShowOnboarding(true)}
+              title="首次引导向导"
+              className="inline-flex size-7.5 items-center justify-center rounded-lg text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground transition-colors cursor-pointer"
+            >
+              <Sparkles className="size-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                setPanelTheme((prev) => ({
+                  ...prev,
+                  appearance: prev.appearance === "dark" ? "light" : "dark",
+                }))
+              }
+              title={panelTheme.appearance === "dark" ? "切换浅色主题" : "切换深色主题"}
+              className="inline-flex size-7.5 items-center justify-center rounded-lg text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground transition-colors cursor-pointer"
+            >
+              {panelTheme.appearance === "dark" ? (
+                <Sun className="size-3.5" />
+              ) : (
+                <Moon className="size-3.5" />
+              )}
+            </button>
           </div>
-          <Button size="xs" variant="outline" className="w-full" onClick={handleReload}>
-            <RefreshCw className="h-3 w-3" />
-            热重载配置
-          </Button>
-          <Button
-            size="xs"
-            variant="ghost"
-            className="w-full text-[#8e8e98] hover:text-white"
-            onClick={() => setShowOnboarding(true)}
-          >
-            <Sparkles className="h-3 w-3" />
-            首次引导向导
-          </Button>
         </div>
       </aside>
 
-      {/* Main Content */}
-      <main className="flex flex-1 flex-col min-w-0 overflow-hidden bg-[#111113]">
-        <header className="flex h-13 shrink-0 items-center justify-between border-b border-white/[0.07] px-7">
-          <div className="flex items-baseline gap-2.5 min-w-0">
-            <h1 className="text-[14px] font-semibold tracking-tight text-white truncate">
-              {activeNav.title}
-            </h1>
-            <span className="hidden md:inline text-[12px] text-[#757580] truncate">
-              {activeNav.subtitle}
+      {/* Main Content (`_chat.settings.tsx:162-179`) */}
+      <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background">
+        <header className="flex h-12 shrink-0 items-center gap-3 border-b border-border/60 ps-5 pe-3">
+          <nav aria-label="设置面包屑" className="flex items-center gap-2 text-sm min-w-0">
+            <span className="text-muted-foreground">
+              {activeNav.group === "settings" ? "设置" : "监控"}
             </span>
-          </div>
+            <span className="text-muted-foreground/50">/</span>
+            <h1 className="font-medium text-foreground truncate">{activeNav.label}</h1>
+          </nav>
 
-          <div className="flex items-center gap-1.5 shrink-0">
-            <Button
-              size="xs"
-              variant="ghost"
-              onClick={() => setUiTheme((t) => (t === "dark" ? "light" : "dark"))}
-              title={uiTheme === "dark" ? "切换控制面板为浅色主题" : "切换控制面板为深色主题"}
-            >
-              {uiTheme === "dark" ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
-              {uiTheme === "dark" ? "浅色" : "深色"}
+          <div className="ms-auto flex shrink-0 items-center gap-1">
+            <Button size="xs" variant="ghost" onClick={handleReload}>
+              <RefreshCw className="size-3.5" />
+              热重载配置
             </Button>
             <Button size="xs" variant="ghost" onClick={refreshCore} disabled={refreshing}>
-              <RefreshCw className={`h-3 w-3 ${refreshing ? "animate-spin" : ""}`} />
+              <RotateCcw className={`size-3.5 ${refreshing ? "animate-spin" : ""}`} />
               刷新
             </Button>
             {nav === "telemetry" && (
               <Button size="xs" variant="outline" onClick={handleResetStats}>
-                <RotateCcw className="h-3 w-3" />
+                <RotateCcw className="size-3" />
                 重置计数
               </Button>
             )}
@@ -688,6 +821,13 @@ export function App() {
               onRevert={() => setTheme(savedTheme)}
             />
           )}
+          {nav === "panel-theme" && (
+            <PanelThemeView
+              panelTheme={panelTheme}
+              capsuleAccentColor={theme.accent_color}
+              onChange={setPanelTheme}
+            />
+          )}
           {nav === "memory" && (
             <MemoryView
               entries={memory}
@@ -720,6 +860,13 @@ export function App() {
           models={models}
           theme={theme}
           mirror={mirror}
+          appearance={panelTheme.appearance}
+          onToggleAppearance={() =>
+            setPanelTheme((prev) => ({
+              ...prev,
+              appearance: prev.appearance === "dark" ? "light" : "dark",
+            }))
+          }
           onInstallRimeDict={handleInstallRimeDict}
           onInstallLlamaRuntime={handleInstallLlamaRuntime}
           onDownloadModel={handleDownloadModel}

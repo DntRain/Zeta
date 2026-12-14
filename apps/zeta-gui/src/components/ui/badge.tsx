@@ -3,18 +3,18 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "../../lib/utils";
 
 const badgeVariants = cva(
-  "inline-flex items-center gap-1 rounded-[5px] px-1.5 py-0.5 text-[11px] font-medium whitespace-nowrap",
+  "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium whitespace-nowrap",
   {
     variants: {
       variant: {
-        default: "bg-[#3b82f6]/15 text-[#7cb1ff]",
-        secondary: "bg-white/[0.06] text-[#a1a1aa]",
-        outline: "border border-white/[0.1] text-[#8f8f99]",
-        success: "bg-emerald-500/12 text-emerald-400",
-        warning: "bg-amber-500/12 text-amber-400",
-        destructive: "bg-red-500/12 text-red-400",
-        info: "bg-[#3b82f6]/15 text-[#7cb1ff]",
-        violet: "bg-white/[0.07] text-[#d4d4d8]",
+        default: "bg-[var(--surface-active)] text-[var(--foreground)]",
+        secondary: "bg-[var(--secondary)] text-[var(--muted-foreground)]",
+        outline: "border border-[var(--border)] text-[var(--muted-foreground)]",
+        success: "bg-emerald-500/12 text-emerald-600 dark:text-emerald-400",
+        warning: "bg-amber-500/12 text-amber-600 dark:text-amber-400",
+        destructive: "bg-red-500/12 text-red-500",
+        info: "bg-[var(--surface-active)] text-[var(--foreground)]",
+        violet: "bg-violet-500/12 text-violet-500",
       },
     },
     defaultVariants: {
