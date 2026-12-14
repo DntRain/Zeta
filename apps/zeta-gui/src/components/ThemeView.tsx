@@ -186,6 +186,21 @@ export function ThemeView({ theme, dirty, saving, onChange, onSave, onRevert }: 
             </SettingsRow>
           ))}
 
+          <SettingsRow
+            title="胶囊阴影"
+            description="关闭后移除悬浮投影与外围透明留白，呈现扁平贴边外观"
+          >
+            <Tabs
+              value={theme.shadow ? "on" : "off"}
+              onValueChange={(v) => patch("shadow", v === "on")}
+            >
+              <TabsList>
+                <TabsTrigger value="on">开启</TabsTrigger>
+                <TabsTrigger value="off">关闭</TabsTrigger>
+              </TabsList>
+            </Tabs>
+          </SettingsRow>
+
           <SettingsRow title="字体栈" description="按顺序回退系统已安装的字体">
             <input
               type="text"

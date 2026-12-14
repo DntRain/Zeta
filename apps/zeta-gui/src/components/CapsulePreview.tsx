@@ -61,8 +61,10 @@ function VectorArrow({ color }: { color: string }) {
  */
 export const CapsulePreview: React.FC<Props> = ({ theme, variant = "candidates" }) => {
   const inset = Math.max(3.5, Math.min(6, theme.padding_y));
-  const outerRadius = Math.max(8, Math.min(14, theme.border_radius));
-  const innerRadius = Math.max(5, outerRadius - inset);
+  const outerRadius = Math.max(0, Math.min(20, theme.border_radius));
+  const innerRadius =
+    outerRadius <= 0 ? 0 : Math.max(Math.min(outerRadius * 0.5, 5), outerRadius - inset);
+  const panelShadow = theme.shadow !== false ? "0 6px 20px rgba(0, 0, 0, 0.14)" : "none";
 
   const hintPanelStyle: React.CSSProperties = {
     backgroundColor: theme.background,
@@ -73,7 +75,7 @@ export const CapsulePreview: React.FC<Props> = ({ theme, variant = "candidates" 
     fontSize: `${theme.font_size}px`,
     color: theme.text_color,
     gap: `${Math.max(5, theme.item_gap)}px`,
-    boxShadow: "0 6px 20px rgba(0, 0, 0, 0.14)",
+    boxShadow: panelShadow,
   };
 
   if (variant === "stream") {
@@ -152,7 +154,7 @@ export const CapsulePreview: React.FC<Props> = ({ theme, variant = "candidates" 
         fontSize: `${theme.font_size}px`,
         color: theme.text_color,
         gap: "3px",
-        boxShadow: "0 6px 20px rgba(0, 0, 0, 0.14)",
+        boxShadow: panelShadow,
       }}
     >
       {candidates.map((cand, idx) => {
