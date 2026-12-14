@@ -6,11 +6,13 @@ import {
   CheckCircle2,
   Cpu,
   HeartPulse,
+  Moon,
   Palette,
   RefreshCw,
   RotateCcw,
   SlidersHorizontal,
   Sparkles,
+  Sun,
 } from "lucide-react";
 import logoUrl from "./assets/logo.png";
 import { api, THEME_PRESETS } from "./api";
@@ -104,6 +106,13 @@ const NAV_ITEMS: NavItem[] = [
 ];
 
 export function App() {
+  const [uiTheme, setUiTheme] = useState<"dark" | "light">(() => {
+    try {
+      return window.localStorage.getItem("zeta-gui-ui-theme") === "light" ? "light" : "dark";
+    } catch {
+      return "dark";
+    }
+  });
   const [nav, setNav] = useState<NavKey>("setup");
   const [status, setStatus] = useState<DaemonStatus | null>(null);
   const [config, setConfig] = useState<ConfigSummary | null>(null);
@@ -186,6 +195,15 @@ export function App() {
       // Non-fatal on initial load
     }
   }, []);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = uiTheme;
+    try {
+      window.localStorage.setItem("zeta-gui-ui-theme", uiTheme);
+    } catch {
+      // Ignore storage errors in restricted contexts
+    }
+  }, [uiTheme]);
 
   useEffect(() => {
     void refreshCore();
@@ -596,6 +614,15 @@ export function App() {
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
+            <Button
+              size="xs"
+              variant="ghost"
+              onClick={() => setUiTheme((t) => (t === "dark" ? "light" : "dark"))}
+              title={uiTheme === "dark" ? "切换控制面板为浅色主题" : "切换控制面板为深色主题"}
+            >
+              {uiTheme === "dark" ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
+              {uiTheme === "dark" ? "浅色" : "深色"}
+            </Button>
             <Button size="xs" variant="ghost" onClick={refreshCore} disabled={refreshing}>
               <RefreshCw className={`h-3 w-3 ${refreshing ? "animate-spin" : ""}`} />
               刷新

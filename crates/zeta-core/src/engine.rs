@@ -97,6 +97,8 @@ pub struct ZetaEngine {
     /// Highlighted candidate index inside the open `Tab` picker (browsed without mutating the editor
     /// on every Tab press so cursor/popup never jitter; committed atomically on Space/Return/1-9/next-key).
     stream_picker_cursor: usize,
+    /// When true (`TabPickerLayout::Grid`), `Up`/`Down` navigate by 3-column rows inside the Tab picker.
+    tab_picker_grid: bool,
     manual_backspace_count: usize,
     recently_deleted: Option<DeletedCommit>,
     /// Session-lived (30m) correction cache so manual homophone fixes (`予以` -> `语义`)
@@ -164,6 +166,7 @@ impl ZetaEngine {
             last_commit: None,
             stream_picker_active: false,
             stream_picker_cursor: 0,
+            tab_picker_grid: false,
             manual_backspace_count: 0,
             recently_deleted: None,
             recent_corrections: HashMap::new(),
@@ -200,6 +203,10 @@ impl ZetaEngine {
         if !self.config.llm.semantic_verifier.enabled {
             self.pending_suggestion = None;
         }
+    }
+
+    pub fn set_tab_picker_grid(&mut self, grid: bool) {
+        self.tab_picker_grid = grid;
     }
 
     pub fn set_password_field(&mut self, is_password: bool) {
@@ -1035,13 +1042,61 @@ impl ZetaEngine {
         let cur_page = cur_idx / CANDIDATE_PAGE_SIZE;
         let total_pages = total.div_ceil(CANDIDATE_PAGE_SIZE);
 
-        if self.toggle_lang_combo.matches(event)
-            || matches!(event.keyval, keysym::DOWN | keysym::RIGHT)
-        {
+        if self.toggle_lang_combo.matches(event) || event.keyval == keysym::RIGHT {
             return self.try_cycle_stream_alternative(1);
         }
-        if matches!(event.keyval, keysym::UP | keysym::LEFT) {
+        if event.keyval == keysym::LEFT {
             return self.try_cycle_stream_alternative(-1);
+        }
+        if !self.tab_picker_grid {
+            if event.keyval == keysym::DOWN {
+                return self.try_cycle_stream_alternative(1);
+            }
+            if event.keyval == keysym::UP {
+                return self.try_cycle_stream_alternative(-1);
+            }
+        }
+        // 3×3 grid row navigation for Up/Down when TabPickerLayout::Grid is enabled
+        if event.keyval == keysym::DOWN {
+            let page_start = cur_page * CANDIDATE_PAGE_SIZE;
+            let page_end = (page_start + CANDIDATE_PAGE_SIZE).min(total);
+            let cols = (page_end - page_start).clamp(1, 3);
+            let next_idx = if page_end - page_start <= cols {
+                (cur_idx + 1) % total
+            } else if cur_idx + cols < page_end {
+                cur_idx + cols
+            } else if cur_page + 1 < total_pages {
+                let col = (cur_idx - page_start) % cols;
+                ((cur_page + 1) * CANDIDATE_PAGE_SIZE + col).min(total - 1)
+            } else {
+                let col = (cur_idx - page_start) % cols;
+                col.min(total - 1)
+            };
+            return self.preview_stream_alternative_index(next_idx);
+        }
+        if event.keyval == keysym::UP {
+            let page_start = cur_page * CANDIDATE_PAGE_SIZE;
+            let page_end = (page_start + CANDIDATE_PAGE_SIZE).min(total);
+            let cols = (page_end - page_start).clamp(1, 3);
+            let prev_idx = if page_end - page_start <= cols {
+                (cur_idx + total - 1) % total
+            } else if cur_idx >= page_start + cols {
+                cur_idx - cols
+            } else if cur_page > 0 {
+                let col = (cur_idx - page_start) % cols;
+                let prev_start = (cur_page - 1) * CANDIDATE_PAGE_SIZE;
+                let prev_end = (prev_start + CANDIDATE_PAGE_SIZE).min(total);
+                let prev_len = prev_end - prev_start;
+                let last_row_start = prev_start + ((prev_len - 1) / 3) * 3;
+                (last_row_start + col).min(prev_end - 1)
+            } else {
+                let col = (cur_idx - page_start) % cols;
+                let last_start = (total_pages - 1) * CANDIDATE_PAGE_SIZE;
+                let last_len = total - last_start;
+                let last_row_start = last_start + ((last_len - 1) / 3) * 3;
+                (last_row_start + col).min(total - 1)
+            };
+            return self.preview_stream_alternative_index(prev_idx);
         }
         if matches!(event.keyval, keysym::SPACE | keysym::RETURN | keysym::KP_ENTER) {
             self.stream_picker_active = false;

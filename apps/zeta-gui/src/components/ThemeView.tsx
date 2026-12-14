@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Check, ChevronDown, ChevronRight, Moon, RotateCcw, Save, Sun } from "lucide-react";
 import { THEME_PRESETS } from "../api";
-import type { ThemeConfig } from "../types";
+import type { TabPickerLayout, ThemeConfig } from "../types";
 import { CapsulePreview } from "./CapsulePreview";
 import { Button } from "./ui/button";
 import { SettingsGroup, SettingsRow, SettingsSection } from "./ui/settings-list";
@@ -89,6 +89,7 @@ export function ThemeView({ theme, dirty, saving, onChange, onSave, onRevert }: 
         </div>
 
         <div
+          data-capsule-stage="true"
           className={`flex min-h-[164px] flex-col items-center justify-center gap-3.5 px-6 py-7 transition-colors ${
             lightBackdrop ? "bg-[#e5e7eb] text-zinc-900" : "bg-[#111113] text-zinc-100"
           }`}
@@ -197,6 +198,36 @@ export function ThemeView({ theme, dirty, saving, onChange, onSave, onRevert }: 
               <TabsList>
                 <TabsTrigger value="on">开启</TabsTrigger>
                 <TabsTrigger value="off">关闭</TabsTrigger>
+              </TabsList>
+            </Tabs>
+          </SettingsRow>
+
+          <SettingsRow
+            title="快捷键提示"
+            description="隐藏流式替换中的 Tab 提示以及末尾的 Alt+⌫ / Alt+↵ 按键标签"
+          >
+            <Tabs
+              value={theme.show_shortcut_hints !== false ? "on" : "off"}
+              onValueChange={(v) => patch("show_shortcut_hints", v === "on")}
+            >
+              <TabsList>
+                <TabsTrigger value="on">显示</TabsTrigger>
+                <TabsTrigger value="off">隐藏</TabsTrigger>
+              </TabsList>
+            </Tabs>
+          </SettingsRow>
+
+          <SettingsRow
+            title="Tab 选词布局"
+            description="流式模式下按 Tab 展开候选时的排布方式（默认长条，可切换 3×3 九宫格）"
+          >
+            <Tabs
+              value={theme.tab_picker_layout ?? "bar"}
+              onValueChange={(v) => patch("tab_picker_layout", v as TabPickerLayout)}
+            >
+              <TabsList>
+                <TabsTrigger value="bar">长条</TabsTrigger>
+                <TabsTrigger value="grid">九宫格</TabsTrigger>
               </TabsList>
             </Tabs>
           </SettingsRow>

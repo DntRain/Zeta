@@ -161,6 +161,8 @@ export interface ModelsOverviewDto {
   daily_max_cost_usd: number;
 }
 
+export type TabPickerLayout = "bar" | "grid";
+
 export interface ThemeConfig {
   preset: string;
   font_family: string;
@@ -171,6 +173,8 @@ export interface ThemeConfig {
   border_width: number;
   border_radius: number;
   shadow: boolean;
+  show_shortcut_hints: boolean;
+  tab_picker_layout: TabPickerLayout;
   padding_x: number;
   padding_y: number;
   item_gap: number;

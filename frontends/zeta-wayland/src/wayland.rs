@@ -32,7 +32,7 @@ use wayland_protocols_misc::zwp_input_method_v2::client::zwp_input_popup_surface
 use wayland_protocols_misc::zwp_virtual_keyboard_v1::client::zwp_virtual_keyboard_manager_v1::ZwpVirtualKeyboardManagerV1;
 use wayland_protocols_misc::zwp_virtual_keyboard_v1::client::zwp_virtual_keyboard_v1::ZwpVirtualKeyboardV1;
 use xkbcommon::xkb;
-use zeta_core::{EngineAction, KeyModifiers, keysym};
+use zeta_core::{EngineAction, KeyModifiers, TabPickerLayout, keysym};
 use zeta_protocol::{DaemonRequest, DaemonResponse};
 
 use crate::client::DaemonClient;
@@ -253,6 +253,7 @@ impl WaylandImeState {
                             selected_index,
                             page_label: None,
                             show_page_keys: false,
+                            grid: false,
                         },
                         qh,
                     );
@@ -594,6 +595,8 @@ impl WaylandImeState {
                     self.hide_popup();
                 } else {
                     let (page_label, show_page_keys) = extract_page_info(hint.as_deref());
+                    let grid = preedit.is_empty()
+                        && self.popup.theme.tab_picker_layout == TabPickerLayout::Grid;
                     self.show_popup(
                         &PopupContent::Candidates {
                             preedit,
@@ -601,6 +604,7 @@ impl WaylandImeState {
                             selected_index,
                             page_label,
                             show_page_keys,
+                            grid,
                         },
                         qh,
                     );
@@ -634,6 +638,7 @@ impl WaylandImeState {
                             selected_index,
                             page_label,
                             show_page_keys,
+                            grid: self.popup.theme.tab_picker_layout == TabPickerLayout::Grid,
                         },
                         qh,
                     );

@@ -24,7 +24,8 @@ use tokio::task::AbortHandle;
 use zeta_core::auto_detect_rime_assets;
 use zeta_core::{
     EngineAction, EnglishLexicon, KeyEvent, LlmProfile, LlmStrategy, MemoryStore,
-    MockPinyinEngine, PinyinEngine, SemanticApplyMode, TelemetryStore, ThemeConfig, WindowInfo,
+    MockPinyinEngine, PinyinEngine, SemanticApplyMode, TabPickerLayout, TelemetryStore, ThemeConfig,
+    WindowInfo,
     ZetaConfig, ZetaEngine, builtin_model_catalog, default_models_dir, detect_system_ram_gb,
     find_llama_server_bin, keysym,
 };
@@ -99,18 +100,24 @@ struct DaemonState {
     assets: Arc<ManagedAssetInstaller>,
     window_tracker: Arc<dyn WindowTracker>,
     active_window: Arc<RwLock<WindowInfo>>,
+    tab_picker_grid: std::sync::atomic::AtomicBool,
     sessions: Mutex<HashMap<String, SessionEntry>>,
 }
 
 impl DaemonState {
     fn create_session_entry(&self, cfg: &ZetaConfig, lex: &Arc<EnglishLexicon>) -> SessionEntry {
+        let mut engine = ZetaEngine::new_with_lexicon(
+            cfg.clone(),
+            self.pinyin.clone(),
+            lex.clone(),
+            self.memory.clone(),
+        );
+        engine.set_tab_picker_grid(
+            self.tab_picker_grid
+                .load(std::sync::atomic::Ordering::Relaxed),
+        );
         SessionEntry {
-            engine: ZetaEngine::new_with_lexicon(
-                cfg.clone(),
-                self.pinyin.clone(),
-                lex.clone(),
-                self.memory.clone(),
-            ),
+            engine,
             pending_llm: None,
             pending_semantic: None,
             async_update: None,
@@ -954,6 +961,7 @@ async fn main() -> Result<()> {
     let window_tracker = detect_window_tracker();
     window_tracker.spawn(active_window.clone());
 
+    let initial_theme = ThemeConfig::load_or_default(None).unwrap_or_default();
     let state = Arc::new(DaemonState {
         config_path,
         runtime: RwLock::new(RuntimeBundle {
@@ -970,6 +978,9 @@ async fn main() -> Result<()> {
         assets,
         window_tracker,
         active_window,
+        tab_picker_grid: std::sync::atomic::AtomicBool::new(
+            initial_theme.tab_picker_layout == TabPickerLayout::Grid,
+        ),
         sessions: Mutex::new(HashMap::new()),
     });
 
@@ -1215,6 +1226,16 @@ async fn dispatch_request(req: DaemonRequest, state: &Arc<DaemonState>) -> Daemo
                             message: format!("saving theme.toml failed: {e}"),
                         };
                     }
+                }
+            }
+            let is_grid = theme.tab_picker_layout == TabPickerLayout::Grid;
+            state
+                .tab_picker_grid
+                .store(is_grid, std::sync::atomic::Ordering::Relaxed);
+            {
+                let mut guard = state.sessions.lock().await;
+                for entry in guard.values_mut() {
+                    entry.engine.set_tab_picker_grid(is_grid);
                 }
             }
             DaemonResponse::Theme {

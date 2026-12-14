@@ -100,3 +100,88 @@ body {
 ::-webkit-scrollbar-thumb:hover {
   background: rgba(255, 255, 255, 0.22);
 }
+
+/* Light theme mode for Zeta Control Center (`document.documentElement.dataset.theme = "light"`) */
+:root[data-theme="light"] {
+  color-scheme: light;
+  --background: #f5f5f7;
+  --foreground: #18181b;
+  --card: #ffffff;
+  --card-foreground: #18181b;
+  --popover: #ffffff;
+  --popover-foreground: #18181b;
+  --secondary: #e8e8ed;
+  --secondary-foreground: #27272a;
+  --muted: #ededf0;
+  --muted-foreground: #64646e;
+  --accent: #e8e8ed;
+  --accent-foreground: #18181b;
+  --border: rgba(0, 0, 0, 0.09);
+  --input: rgba(0, 0, 0, 0.14);
+}
+
+:root[data-theme="light"] .kbd-cap {
+  border-color: rgba(0, 0, 0, 0.14);
+  background: #f4f4f6;
+  box-shadow: inset 0 -1px 0 rgba(0, 0, 0, 0.12);
+  color: #3f3f46;
+}
+
+:root[data-theme="light"] ::-webkit-scrollbar-thumb {
+  background: rgba(0, 0, 0, 0.16);
+}
+:root[data-theme="light"] ::-webkit-scrollbar-thumb:hover {
+  background: rgba(0, 0, 0, 0.28);
+}
+
+/* Map dark utility surfaces/text/borders to crisp macOS light equivalents (excluding the capsule preview stage) */
+:root[data-theme="light"] :where(.bg-\[\#111113\]):not([data-capsule-stage]):not([data-capsule-stage] *) {
+  background-color: #f5f5f7 !important;
+}
+:root[data-theme="light"] :where(.bg-\[\#151517\], .bg-\[\#141418\]):not([data-capsule-stage]):not([data-capsule-stage] *) {
+  background-color: #ededf0 !important;
+}
+:root[data-theme="light"] :where(.bg-\[\#19191c\], .bg-\[\#18181b\], .bg-\[\#1c1c20\]):not([data-capsule-stage]):not([data-capsule-stage] *) {
+  background-color: #ffffff !important;
+}
+:root[data-theme="light"] :where(.bg-\[\#121214\]):not([data-capsule-stage]):not([data-capsule-stage] *) {
+  background-color: #ececf0 !important;
+}
+:root[data-theme="light"] :where(.bg-\[\#26262a\], .bg-\[\#28282d\], .bg-\[\#2e2e33\]):not([data-capsule-stage]):not([data-capsule-stage] *) {
+  background-color: #e6e6eb !important;
+}
+:root[data-theme="light"] :where([data-state="active"].data-\[state\=active\]\:bg-\[\#2c2c31\]):not([data-capsule-stage] *) {
+  background-color: #ffffff !important;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+:root[data-theme="light"] :where(.bg-white\/\[0\.09\]):not([data-capsule-stage] *) {
+  background-color: rgba(0, 0, 0, 0.08) !important;
+}
+:root[data-theme="light"] :where(.bg-white\/\[0\.12\]):not([data-capsule-stage] *) {
+  background-color: rgba(0, 0, 0, 0.14) !important;
+}
+:root[data-theme="light"] :where(.bg-white\/\[0\.015\], .bg-white\/\[0\.03\], .bg-white\/\[0\.04\]):not([data-capsule-stage] *) {
+  background-color: rgba(0, 0, 0, 0.03) !important;
+}
+:root[data-theme="light"] :where(.hover\:bg-white\/\[0\.03\], .hover\:bg-white\/\[0\.04\], .hover\:bg-white\/\[0\.045\], .hover\:bg-white\/\[0\.05\], .hover\:bg-white\/\[0\.06\]):not([data-capsule-stage] *):hover {
+  background-color: rgba(0, 0, 0, 0.055) !important;
+}
+:root[data-theme="light"] :where(.border-white\/\[0\.06\], .border-white\/\[0\.07\], .border-white\/\[0\.08\], .border-white\/\[0\.1\], .border-white\/\[0\.11\], .border-white\/\[0\.12\], .border-white\/15, .border-white\/20):not([data-capsule-stage] *) {
+  border-color: rgba(0, 0, 0, 0.1) !important;
+}
+:root[data-theme="light"] :where(.divide-white\/\[0\.06\]):not([data-capsule-stage] *) > :not(:last-child) {
+  border-color: rgba(0, 0, 0, 0.07) !important;
+}
+:root[data-theme="light"] :where(.text-white, .text-\[\#f4f4f5\], .text-\[\#ececee\], .text-\[\#e4e4e7\], .text-\[\#d4d4d8\], [data-state="active"].data-\[state\=active\]\:text-\[\#f4f4f5\]):not(.bg-\[\#3b82f6\]):not([data-capsule-stage] *) {
+  color: #18181b !important;
+}
+:root[data-theme="light"] :where(.hover\:text-white, .hover\:text-\[\#ececee\], .hover\:text-\[\#e4e4e7\], .hover\:text-\[\#d4d4d8\]):not(.bg-\[\#3b82f6\]):not([data-capsule-stage] *):hover {
+  color: #18181b !important;
+}
+:root[data-theme="light"] :where(.text-\[\#a1a1aa\], .text-\[\#9a9aa4\], .text-\[\#8f8f99\], .text-\[\#8e8e98\], .text-\[\#8b8b96\], .text-\[\#7f7f89\], .text-\[\#757580\], .text-\[\#6d6d78\], .text-\[\#6e6e78\]):not([data-capsule-stage] *) {
+  color: #52525b !important;
+}
+:root[data-theme="light"] :where(.bg-\[\#221416\]):not([data-capsule-stage] *) {
+  background-color: #fef2f2 !important;
+  color: #991b1b !important;
+}

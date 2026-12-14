@@ -30,7 +30,7 @@ pub use models::{
 };
 pub use pinyin::{MockPinyinEngine, PinyinCandidate, PinyinEngine};
 pub use telemetry::{StatsSnapshot, TelemetryStore, current_utc_day_key, estimate_cloud_cost_usd};
-pub use theme::{Rgba, ThemeConfig};
+pub use theme::{Rgba, TabPickerLayout, ThemeConfig};
 pub use types::{
     AppCategory, Candidate, CandidateLang, CandidateSource, EngineAction, KeyEvent, KeyModifiers,
     LlmTrigger, SemanticSuggestion, SemanticTokenRecord, SemanticVerifyTrigger, SubMode,
