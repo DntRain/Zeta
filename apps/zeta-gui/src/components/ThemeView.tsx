@@ -6,6 +6,7 @@ import { CapsulePreview } from "./CapsulePreview";
 import { Button } from "./ui/button";
 import { SettingsGroup, SettingsRow, SettingsSection } from "./ui/settings-list";
 import { Slider } from "./ui/slider";
+import { Switch } from "./ui/switch";
 import { Tabs, TabsList, TabsTrigger } from "./ui/tabs";
 
 interface Props {
@@ -51,8 +52,8 @@ export function ThemeView({ theme, dirty, saving, onChange, onSave, onRevert }: 
   return (
     <div className="mx-auto max-w-[720px] space-y-6 px-7 py-6">
       {/* Live Capsule Preview Stage */}
-      <div className="overflow-hidden rounded-[10px] border border-white/[0.08] bg-[#19191c]">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.07] px-3.5 py-2.5">
+      <div className="overflow-hidden rounded-xl border border-border/60 bg-card/40 shadow-xs/5">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/50 px-4 py-2.5">
           <Tabs value={previewMode} onValueChange={(v) => setPreviewMode(v as PreviewMode)}>
             <TabsList className="h-7.5">
               <TabsTrigger value="all" className="px-2 text-[11.5px]">
@@ -123,10 +124,10 @@ export function ThemeView({ theme, dirty, saving, onChange, onSave, onRevert }: 
                   key={name}
                   type="button"
                   onClick={() => onChange({ ...preset })}
-                  className={`flex items-center justify-between gap-2 rounded-[7px] px-2.5 py-2 text-left transition-colors cursor-pointer ${
+                  className={`flex items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-left transition-colors cursor-pointer ${
                     active
-                      ? "bg-[#28282d] text-white"
-                      : "text-[#a1a1aa] hover:bg-white/[0.04] hover:text-[#ececee]"
+                      ? "bg-[var(--surface-active)] text-[var(--primary)] font-semibold"
+                      : "text-[var(--muted-foreground)] hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)]"
                   }`}
                 >
                   <span className="flex items-center gap-2 min-w-0">
@@ -191,30 +192,17 @@ export function ThemeView({ theme, dirty, saving, onChange, onSave, onRevert }: 
             title="胶囊阴影"
             description="关闭后移除悬浮投影与外围透明留白，呈现扁平贴边外观"
           >
-            <Tabs
-              value={theme.shadow ? "on" : "off"}
-              onValueChange={(v) => patch("shadow", v === "on")}
-            >
-              <TabsList>
-                <TabsTrigger value="on">开启</TabsTrigger>
-                <TabsTrigger value="off">关闭</TabsTrigger>
-              </TabsList>
-            </Tabs>
+            <Switch checked={theme.shadow} onCheckedChange={(v) => patch("shadow", v)} />
           </SettingsRow>
 
           <SettingsRow
             title="快捷键提示"
-            description="隐藏流式替换中的 Tab 提示以及末尾的 Alt+⌫ / Alt+↵ 按键标签"
+            description="关闭后隐藏流式替换中的 Tab 提示以及末尾的 Alt+⌫ / Alt+↵ 按键标签"
           >
-            <Tabs
-              value={theme.show_shortcut_hints !== false ? "on" : "off"}
-              onValueChange={(v) => patch("show_shortcut_hints", v === "on")}
-            >
-              <TabsList>
-                <TabsTrigger value="on">显示</TabsTrigger>
-                <TabsTrigger value="off">隐藏</TabsTrigger>
-              </TabsList>
-            </Tabs>
+            <Switch
+              checked={theme.show_shortcut_hints !== false}
+              onCheckedChange={(v) => patch("show_shortcut_hints", v)}
+            />
           </SettingsRow>
 
           <SettingsRow

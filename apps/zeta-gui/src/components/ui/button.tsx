@@ -4,23 +4,26 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "../../lib/utils";
 
 const buttonVariants = cva(
-  "inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-[7px] text-[12px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3b82f6]/50 disabled:pointer-events-none disabled:opacity-45 cursor-pointer select-none",
+  "inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-lg text-[12.5px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] disabled:pointer-events-none disabled:opacity-45 cursor-pointer select-none",
   {
     variants: {
       variant: {
-        default: "bg-[#3b82f6] text-white hover:bg-[#2563eb]",
-        secondary: "bg-[#26262a] text-[#e4e4e7] border border-white/[0.08] hover:bg-[#2e2e33]",
+        default:
+          "btn-primary-keep bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90",
+        secondary:
+          "bg-[var(--secondary)] text-[var(--secondary-foreground)] border border-[var(--border)] hover:bg-[var(--surface-hover)]",
         outline:
-          "border border-white/[0.11] bg-transparent text-[#d4d4d8] hover:bg-white/[0.05] hover:text-white",
-        ghost: "text-[#9a9aa4] hover:bg-white/[0.06] hover:text-[#ececee]",
+          "border border-[var(--border)] bg-[var(--card)] text-[var(--foreground)] hover:bg-[var(--surface-hover)]",
+        ghost:
+          "text-[var(--muted-foreground)] hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)]",
         destructive:
-          "border border-red-500/25 bg-red-500/10 text-red-400 hover:bg-red-500/18",
+          "border border-red-500/25 bg-red-500/10 text-red-500 hover:bg-red-500/18",
       },
       size: {
-        default: "h-8 px-3",
-        sm: "h-7.5 px-2.5 text-[12px]",
-        xs: "h-7 px-2.5 text-[11.5px]",
-        icon: "h-7.5 w-7.5",
+        default: "h-8.5 px-3.5",
+        sm: "h-8 px-3 text-[12px]",
+        xs: "h-7.5 px-2.5 text-[12px]",
+        icon: "h-8 w-8",
       },
     },
     defaultVariants: {

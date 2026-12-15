@@ -8,7 +8,7 @@ export const Input = React.forwardRef<HTMLInputElement, React.InputHTMLAttribute
       type={type}
       ref={ref}
       className={cn(
-        "flex h-8 w-full rounded-[7px] border border-white/[0.1] bg-[#121214] px-2.5 py-1 text-[12px] text-[#ececee] placeholder:text-[#686872] transition-colors focus-visible:outline-none focus-visible:border-[#3b82f6]/70 disabled:cursor-not-allowed disabled:opacity-50",
+        "flex h-8.5 w-full rounded-lg border border-[var(--border)] bg-[var(--card)] px-3 py-1.5 text-[12.5px] text-[var(--foreground)] placeholder:text-[var(--muted-foreground)] transition-colors focus-visible:outline-none focus-visible:border-[var(--primary)] disabled:cursor-not-allowed disabled:opacity-50",
         className
       )}
       {...props}
@@ -26,7 +26,7 @@ export const Separator = React.forwardRef<
     decorative={decorative}
     orientation={orientation}
     className={cn(
-      "shrink-0 bg-white/[0.07]",
+      "shrink-0 bg-[var(--border)]",
       orientation === "horizontal" ? "h-px w-full" : "h-full w-px",
       className
     )}
