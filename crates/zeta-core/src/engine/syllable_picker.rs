@@ -63,9 +63,25 @@ impl ZetaEngine {
             return None;
         }
         let raw = self.active_raw();
+        // A visible badge may include mixed text or a corrected spelling
+        // that cannot be split into literal pinyin syllables.
+        if self.current_pinyin_badge().is_some() {
+            let syllables = split_syllables(raw).unwrap_or_default();
+            let menu = self.manual_menu(&syllables, false, &self.candidates)?;
+            return Some(self.show_syllable_picker(SyllablePicker {
+                syllables,
+                replacing: false,
+                menu,
+                prefix: String::new(),
+                history: Vec::new(),
+            }));
+        }
         // Leave plain Tab to English completion and popup language switching.
         let shifted = event.modifiers.shift || event.keyval == keysym::ISO_LEFT_TAB;
-        if (!shifted && (!self.preedit.is_empty() || self.lexicon.contains(raw)))
+        if (!shifted
+            && (self.effective_input_mode() == super::InputMode::StreamBadge
+                || !self.preedit.is_empty()
+                || self.lexicon.contains(raw)))
             || self.ctx.should_force_english_token(raw, &self.lexicon)
         {
             return None;
@@ -91,7 +107,7 @@ impl ZetaEngine {
         syllables: Vec<&'static str>,
         replacing: bool,
     ) -> Option<EngineAction> {
-        let menu = self.manual_menu(&syllables, replacing)?;
+        let menu = self.manual_menu(&syllables, replacing, &[])?;
         Some(self.show_syllable_picker(SyllablePicker {
             syllables,
             replacing,
@@ -101,28 +117,41 @@ impl ZetaEngine {
         }))
     }
 
-    fn manual_menu(&self, syllables: &[&str], replacing: bool) -> Option<Menu> {
-        let chars = self.pinyin.query_characters(syllables[0]);
-        if chars.is_empty() {
+    fn manual_menu(
+        &self,
+        syllables: &[&str],
+        replacing: bool,
+        ranked: &[Candidate],
+    ) -> Option<Menu> {
+        let chars = syllables
+            .first()
+            .map(|first| self.pinyin.query_characters(first))
+            .unwrap_or_default();
+        if chars.is_empty() && ranked.is_empty() {
             return None;
         }
         let mut full = Vec::new();
         let mut words = Vec::new();
         let mut seen = std::collections::HashSet::new();
         let n = syllables.len();
-        let mut next = None;
-        if replacing {
+        let (alternatives, next) = if replacing {
             let last = self.last_commit.as_ref()?;
-            for (index, c) in last.alternatives.iter().enumerate() {
-                if seen.insert(c.text.clone()) {
-                    full.push(Choice {
-                        text: c.text.clone(),
-                        consumed: n,
-                        alternative: Some(index),
-                    });
-                }
+            let next = (last.alt_cursor + 1) % last.alternatives.len().max(1);
+            (last.alternatives.as_slice(), Some(next))
+        } else {
+            (ranked, None)
+        };
+        for (index, c) in alternatives.iter().enumerate() {
+            if !replacing && c.lang == CandidateLang::English {
+                continue;
             }
-            next = Some((last.alt_cursor + 1) % last.alternatives.len().max(1));
+            if seen.insert(c.text.clone()) {
+                full.push(Choice {
+                    text: c.text.clone(),
+                    consumed: n,
+                    alternative: Some(index),
+                });
+            }
         }
         if n > 1 {
             for text in self.pinyin.query_words(syllables) {
@@ -167,7 +196,9 @@ impl ZetaEngine {
 
     fn show_syllable_picker(&mut self, picker: SyllablePicker) -> EngineAction {
         let remaining = &picker.syllables[picker.prefix.chars().count()..];
-        let composition = if picker.prefix.is_empty() {
+        let composition = if picker.syllables.is_empty() {
+            self.stream_word.clone()
+        } else if picker.prefix.is_empty() {
             remaining.join(" ")
         } else {
             format!("{}  {}", picker.prefix, remaining.join(" "))
@@ -179,13 +210,17 @@ impl ZetaEngine {
             .iter()
             .take(CANDIDATE_PAGE_SIZE)
             .map(|choice| {
-                if let Some(index) = choice.alternative
-                    && let Some(candidate) = self
-                        .last_commit
-                        .as_ref()
-                        .and_then(|last| last.alternatives.get(index))
-                {
-                    return candidate.clone();
+                if let Some(index) = choice.alternative {
+                    let candidate = if picker.replacing {
+                        self.last_commit
+                            .as_ref()
+                            .and_then(|last| last.alternatives.get(index))
+                    } else {
+                        self.candidates.get(index)
+                    };
+                    if let Some(candidate) = candidate {
+                        return candidate.clone();
+                    }
                 }
                 Candidate {
                     text: choice.text.clone(),
@@ -228,7 +263,9 @@ impl ZetaEngine {
         }
         let menu = &mut picker.menu;
         let total = menu.choices.len();
-        let grid = self.preedit.is_empty() && self.tab_picker_grid;
+        let grid = self.preedit.is_empty()
+            && self.tab_picker_grid
+            && (picker.replacing || self.current_pinyin_badge().is_none());
         if let Some(target) = page_or_grid_target(event, total, menu.cursor, grid) {
             menu.cursor = target;
         } else {
@@ -264,7 +301,8 @@ impl ZetaEngine {
                     {
                         menu.cursor
                     } else {
-                        if let Some(index) = menu.choices[menu.cursor].alternative
+                        if picker.replacing
+                            && let Some(index) = menu.choices[menu.cursor].alternative
                             && let Some(ch) = event.as_ascii_char()
                         {
                             self.stream_picker_cursor = index;
@@ -276,6 +314,22 @@ impl ZetaEngine {
                         return Some(self.show_syllable_picker(picker));
                     };
                     if let Some(index) = choice.alternative {
+                        if !picker.replacing {
+                            // Commit the original ranked candidate, preserving mixed
+                            // text, casing and the normal boundary/undo behavior.
+                            if index != 0 {
+                                let candidate = self.candidates.remove(index);
+                                let raw = self.stream_word.clone();
+                                self.remember_session_choice(
+                                    &raw,
+                                    &candidate.text,
+                                    candidate.lang,
+                                    false,
+                                );
+                                self.candidates.insert(0, candidate);
+                            }
+                            return Some(self.finalize_stream_word_on_boundary(punct, None));
+                        }
                         if self.last_commit.as_ref()?.alt_cursor == index {
                             return Some(self.cancel_syllable_picker());
                         }
@@ -296,7 +350,7 @@ impl ZetaEngine {
                         }
                         return Some(self.commit_assembled_word(picker.prefix, punct));
                     }
-                    let Some(next) = self.manual_menu(rest, false) else {
+                    let Some(next) = self.manual_menu(rest, false, &[]) else {
                         return Some(self.cancel_syllable_picker());
                     };
                     menu.cursor = target;
