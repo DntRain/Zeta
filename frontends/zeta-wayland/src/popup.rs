@@ -106,7 +106,6 @@ pub enum PopupContent {
         badge: zeta_core::PinyinBadge,
         candidates: Vec<Candidate>,
         selected_index: usize,
-        page_label: Option<String>,
     },
 }
 
@@ -116,7 +115,6 @@ impl PopupContent {
             badge,
             candidates: Vec::new(),
             selected_index: 0,
-            page_label: None,
         }
     }
 
@@ -1173,7 +1171,6 @@ pub fn render_capsule_argb(
                     preview,
                 },
             candidates,
-            page_label,
             ..
         } => {
             let (prefix, pinyin_span, suffix) =
@@ -1249,23 +1246,6 @@ pub fn render_capsule_argb(
                         + num_lay.pixel_size().0 as f64
                         + cand_num_gap
                         + txt_lay.pixel_size().0 as f64;
-                }
-                if let Some(lbl) = page_label {
-                    let p_lay = make_layout(
-                        &mcr,
-                        &theme.font_family,
-                        badge_num_size,
-                        pango::Weight::Normal,
-                        lbl,
-                    );
-                    w += preview_gap
-                        + 1.0
-                        + preview_gap
-                        + CHEVRON_W
-                        + 2.0
-                        + p_lay.pixel_size().0 as f64
-                        + 2.0
-                        + CHEVRON_W;
                 }
             } else if !preview.is_empty() && preview != raw {
                 let lay = make_layout(
@@ -1379,7 +1359,6 @@ pub fn render_capsule_argb(
                     },
                 candidates,
                 selected_index,
-                page_label,
             } => {
                 // Strictly pure black (#000000) and pure white (#ffffff) two-color monochrome box!
                 // Light theme -> pure white box with pure black ink; dark theme -> pure black box with pure white ink.
@@ -1548,36 +1527,6 @@ pub fn render_capsule_argb(
                         );
 
                         x += cell_w + cand_gap;
-                    }
-
-                    if let Some(lbl) = page_label {
-                        x = x - cand_gap + preview_gap;
-                        cr.set_source_rgba(fg_c.0, fg_c.1, fg_c.2, 0.25);
-                        cr.set_line_width(1.0);
-                        cr.move_to(x + 0.5, py + 6.0);
-                        cr.line_to(x + 0.5, py + panel_h - 6.0);
-                        cr.stroke()?;
-                        x += 1.0 + preview_gap;
-
-                        let muted_bw = Rgba {
-                            r: fg_c.0,
-                            g: fg_c.1,
-                            b: fg_c.2,
-                            a: 0.65,
-                        };
-                        draw_page_chevron(&cr, x, row_cy, false, muted_bw);
-                        x += CHEVRON_W + 2.0;
-                        let p_lay = make_layout(
-                            &cr,
-                            &theme.font_family,
-                            badge_num_size,
-                            pango::Weight::Normal,
-                            lbl,
-                        );
-                        set_rgba(&cr, muted_bw);
-                        draw_text_on_baseline(&cr, &p_lay, x, badge_baseline_y);
-                        x += p_lay.pixel_size().0 as f64 + 2.0;
-                        draw_page_chevron(&cr, x, row_cy, true, muted_bw);
                     }
                 } else if !preview.is_empty() && preview != raw {
                     x += preview_gap;
@@ -2414,7 +2363,6 @@ mod tests {
             },
             candidates: Vec::new(),
             selected_index: 0,
-            page_label: None,
         };
 
         let mut light_theme = ThemeConfig::preset("macos-light");
@@ -2467,13 +2415,15 @@ mod tests {
                     comment: None,
                 },
             ],
-            selected_index: 0,
-            page_label: Some("1/2".into()),
+            selected_index: 2,
         };
-        let (w_expanded, h_expanded, _, _, _) =
+        let (w_expanded, h_expanded, width, height, pixels) =
             render_capsule_argb(&light_theme, &expanded, 120).unwrap();
         assert!(w_expanded > w_compact + 60);
         assert_eq!(h_expanded, ph1);
+        // The last selected chip ends at the normal right inset, with no pager gutter.
+        let edge = ((height / 2) * width + width - 14) as usize * 4;
+        assert_eq!(&pixels[edge..edge + 4], &[0, 0, 0, 255]);
     }
 }
 

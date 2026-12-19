@@ -821,13 +821,11 @@ impl WaylandImeState {
                         badge.highlight_start = 0;
                         badge.highlight_end = badge.raw.len();
                     }
-                    let (page_label, multi) = extract_page_info(hint.as_deref());
                     self.show_popup(
                         &PopupContent::PinyinBadge {
                             badge,
                             candidates,
                             selected_index,
-                            page_label: page_label.filter(|_| multi),
                         },
                         qh,
                     );
