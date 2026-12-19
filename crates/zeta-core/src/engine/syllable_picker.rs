@@ -15,6 +15,7 @@ pub(super) struct SyllablePicker {
 struct Menu {
     choices: Vec<Choice>,
     cursor: usize,
+    next_badge_offset: Option<usize>,
 }
 
 struct Choice {
@@ -191,11 +192,80 @@ impl ZetaEngine {
         let cursor = next
             .and_then(|idx| choices.iter().position(|c| c.alternative == Some(idx)))
             .unwrap_or(0);
-        Some(Menu { choices, cursor })
+        let next_badge_offset = (!replacing && self.current_pinyin_badge().is_some()).then_some(0);
+        Some(Menu {
+            choices,
+            cursor,
+            next_badge_offset,
+        })
     }
 
-    fn show_syllable_picker(&mut self, picker: SyllablePicker) -> EngineAction {
+    // Keep the ranked menu intact, then fetch more only when its last page comes into view.
+    fn extend_badge_menu(&self, menu: &mut Menu, syllables: &[&str]) {
+        let end = (menu.cursor / CANDIDATE_PAGE_SIZE + 1) * CANDIDATE_PAGE_SIZE;
+        if menu.next_badge_offset.is_none() || menu.choices.len() > end {
+            return;
+        }
+        let raw = if syllables.is_empty() {
+            self.stream_word.clone()
+        } else {
+            syllables.join("'")
+        };
+        let mut seen: std::collections::HashSet<_> =
+            menu.choices.iter().map(|c| c.text.clone()).collect();
+        const BATCH: usize = CANDIDATE_PAGE_SIZE * 4;
+        while menu.choices.len() <= end {
+            let Some(offset) = menu.next_badge_offset else {
+                break;
+            };
+            let items = self.pinyin.query_badge_page(&raw, offset, BATCH);
+            menu.next_badge_offset = (items.len() == BATCH).then_some(offset + items.len());
+            for (text, tail) in items {
+                if text.is_empty() || !text.chars().all(crate::context::is_han) {
+                    continue;
+                }
+                let consumed = if let Some(tail) = tail {
+                    let count = text.chars().count();
+                    if count >= syllables.len()
+                        || !tail
+                            .chars()
+                            .filter(char::is_ascii_alphabetic)
+                            .eq(syllables[count..].iter().flat_map(|s| s.chars()))
+                    {
+                        continue;
+                    }
+                    count
+                } else {
+                    syllables.len()
+                };
+                if seen.insert(text.clone()) {
+                    menu.choices.push(Choice {
+                        text,
+                        consumed,
+                        alternative: None,
+                    });
+                }
+            }
+        }
+        if menu.next_badge_offset.is_none()
+            && let Some(first) = syllables.first()
+        {
+            for ch in self.pinyin.extra_badge_characters(first) {
+                let text = ch.to_string();
+                if seen.insert(text.clone()) {
+                    menu.choices.push(Choice {
+                        text,
+                        consumed: 1,
+                        alternative: None,
+                    });
+                }
+            }
+        }
+    }
+
+    fn show_syllable_picker(&mut self, mut picker: SyllablePicker) -> EngineAction {
         let remaining = &picker.syllables[picker.prefix.chars().count()..];
+        self.extend_badge_menu(&mut picker.menu, remaining);
         let composition = if picker.syllables.is_empty() {
             self.stream_word.clone()
         } else if picker.prefix.is_empty() {
@@ -233,6 +303,7 @@ impl ZetaEngine {
             })
             .collect();
         let selected_index = picker.menu.cursor - start;
+        let has_more = picker.menu.next_badge_offset.is_some();
         self.syllable_picker = Some(picker);
         EngineAction::UpdatePreedit {
             revision: self.bump_revision(),
@@ -244,9 +315,10 @@ impl ZetaEngine {
             mode_badge: self.mode_badge(),
             llm_trigger: None,
             hint: Some(format!(
-                "第{}/{}页 · 1-9选字词 · -/=翻页 · 退格重选 · Esc取消",
+                "第{}/{}{}页 · 1-9选字词 · -/=翻页 · 退格重选 · Esc取消",
                 page + 1,
-                pages
+                pages,
+                if has_more { "+" } else { "" }
             )),
         }
     }
@@ -259,6 +331,15 @@ impl ZetaEngine {
     pub(super) fn handle_syllable_picker_key(&mut self, event: &KeyEvent) -> Option<EngineAction> {
         let mut picker = self.syllable_picker.take()?;
         if event.modifiers.has_non_shift() {
+            return None;
+        }
+        // With an uncommitted badge, Space belongs to the application.
+        if !picker.replacing
+            && self.effective_input_mode() == super::InputMode::StreamBadge
+            && (event.keyval == keysym::SPACE
+                || (event.modifiers.shift
+                    && matches!(event.keyval, keysym::RETURN | keysym::KP_ENTER)))
+        {
             return None;
         }
         let menu = &mut picker.menu;
