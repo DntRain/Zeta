@@ -155,6 +155,7 @@ impl KeyModifiers {
 pub mod keysym {
     pub const BACKSPACE: u32 = 0xff08;
     pub const TAB: u32 = 0xff09;
+    pub const ISO_LEFT_TAB: u32 = 0xfe20;
     pub const RETURN: u32 = 0xff0d;
     pub const ESCAPE: u32 = 0xff1b;
     pub const SPACE: u32 = 0x0020;
@@ -276,6 +277,9 @@ pub enum EngineAction {
     UpdatePreedit {
         revision: u64,
         preedit: String,
+        /// Only shown in the candidate panel. Never sent to the editor.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        composition: Option<String>,
         cursor: usize,
         candidates: Vec<Candidate>,
         selected_index: usize,
