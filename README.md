@@ -77,7 +77,7 @@ Zeta flips the traditional IME model on its head with **English-Default Stream-a
 - **English-Default Stream-and-Replace (`stream_replace`)**
   Type continuously with native English latency and zero visual clutter. Need traditional composition for a specific app? Toggle `preedit_popup` globally or per-app via `stream_fallback_apps`.
 - **Optional monochrome pinyin badge (`stream_badge`)**
-  Preview the top conversion next to the caret while typing. Press Enter to accept it or Tab to expand the badge into a candidate row. Use digits to select, `-` and `=` to page, or Esc to keep the original text. When available, Rime Ice’s optional extended character table supplies rare readings after the ranked results. The preview works offline and respects `stream_fallback_apps`.
+  Preview the top conversion next to the caret while typing. Press Space to accept it or Tab to expand the badge into a candidate row. Use digits to select, `-` and `=` to page, or Esc to keep the original text. When available, Rime Ice’s optional extended character table supplies rare readings after the ranked results. The preview works offline and respects `stream_fallback_apps`.
 - **Zero-Plugin Multi-Compositor Context Awareness**
   Auto-detects active windows on **Hyprland**, **Sway**, **Niri**, and wlroots compositors (`zwlr_foreign_toplevel_manager_v1`) to switch smoothly between code pass-through, comments, Markdown, and chat.
 - **Standalone Pure-Rust Wayland Native IME (`zeta-wayland`)**
@@ -255,7 +255,7 @@ Shortcut settings in `~/.config/zeta/config.toml` reload automatically.
 
 | Shortcut | Action |
 | :--- | :--- |
-| `Enter` / `Space` | In `stream_badge`, Enter accepts the preview or highlighted choice. Space keeps the literal input and inserts a space. Tab expands the list. Use `-` / `=` to browse until the dictionary runs out. |
+| `Space` | In `stream_badge`, Space accepts the preview or highlighted choice. Tab expands the list. Use `-` / `=` to browse until the dictionary runs out. |
 | `Space` / Punctuation | In `stream_replace`, keeps English/code untouched and replaces Chinese/mixed spans in-place |
 | `Tab` | In `stream_replace`, open local phrase, word and character choices while typing full lowercase pinyin or just after conversion. Selecting a prefix keeps the remaining syllables available. In `preedit_popup`, Tab switches languages. |
 | `Shift+Tab` | Open the same manual picker in `preedit_popup` or when the spelling matches an English word. |

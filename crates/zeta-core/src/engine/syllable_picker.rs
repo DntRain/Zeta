@@ -333,15 +333,6 @@ impl ZetaEngine {
         if event.modifiers.has_non_shift() {
             return None;
         }
-        // With an uncommitted badge, Space belongs to the application.
-        if !picker.replacing
-            && self.effective_input_mode() == super::InputMode::StreamBadge
-            && (event.keyval == keysym::SPACE
-                || (event.modifiers.shift
-                    && matches!(event.keyval, keysym::RETURN | keysym::KP_ENTER)))
-        {
-            return None;
-        }
         let menu = &mut picker.menu;
         let total = menu.choices.len();
         let grid = self.preedit.is_empty()

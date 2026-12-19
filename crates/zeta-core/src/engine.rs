@@ -706,14 +706,7 @@ impl ZetaEngine {
         }
 
         match event.keyval {
-            keysym::RETURN | keysym::KP_ENTER
-                if is_badge_mode
-                    && !event.modifiers.shift
-                    && self.current_pinyin_badge().is_some() =>
-            {
-                return self.finalize_stream_word_on_boundary(None, surrounding_before);
-            }
-            key if key == keysym::RETURN || (is_badge_mode && key == keysym::KP_ENTER) => {
+            keysym::RETURN => {
                 self.clear_active_composition();
                 self.ctx.observe_passthrough_char('\n');
                 self.last_commit_was_chinese = false;
@@ -771,20 +764,6 @@ impl ZetaEngine {
                 self.last_adapted_punct = None;
                 self.last_commit = None;
                 self.semantic_window.clear();
-                return EngineAction::PassThrough {
-                    mode_badge: self.mode_badge(),
-                    llm_trigger: None,
-                    semantic_trigger: None,
-                };
-            }
-            keysym::SPACE if is_badge_mode && !self.stream_word.is_empty() => {
-                // The editor already holds the literal keys. End tracking without converting.
-                self.clear_active_composition();
-                self.last_commit = None;
-                self.last_commit_was_chinese = false;
-                self.last_adapted_punct = None;
-                self.ctx.observe_passthrough_char(' ');
-                self.bump_revision();
                 return EngineAction::PassThrough {
                     mode_badge: self.mode_badge(),
                     llm_trigger: None,
@@ -2876,14 +2855,6 @@ mod tests {
     use crate::pinyin::MockPinyinEngine;
     use crate::types::KeyModifiers;
 
-    fn confirm_key(mode: InputMode) -> char {
-        if mode == InputMode::StreamBadge {
-            '\n'
-        } else {
-            ' '
-        }
-    }
-
     fn type_str(engine: &mut ZetaEngine, s: &str) -> String {
         let mut output = String::new();
         for ch in s.chars() {
@@ -2983,7 +2954,7 @@ mod tests {
                 "wo+nihao@googlemail.com",
             ] {
                 let mut e = writing_engine(mode);
-                let out = type_str(&mut e, &format!("{address} nihao{}", confirm_key(mode)));
+                let out = type_str(&mut e, &format!("{address} nihao "));
                 assert_eq!(out, format!("{address} 你好"), "{mode:?} {address}");
             }
         }
@@ -3788,7 +3759,7 @@ mod tests {
             });
 
             // 1. User types Chinese first (`last_commit_was_chinese` becomes true)
-            let zh = type_str(&mut engine, &format!("nihao{}", confirm_key(mode)));
+            let zh = type_str(&mut engine, "nihao ");
             assert_eq!(zh, "你好");
 
             // 2. User switches to a search bar / pastes `ZetaIME` (Ctrl+A, Ctrl+V) or client fires Reset
@@ -4047,12 +4018,7 @@ mod tests {
             engine.ctx.observe_committed(&field);
             for ch in "DNSfuwu ".chars() {
                 let ev = if ch == ' ' {
-                    let confirm = if mode == InputMode::StreamBadge {
-                        keysym::RETURN
-                    } else {
-                        keysym::SPACE
-                    };
-                    KeyEvent::special(confirm, KeyModifiers::none())
+                    KeyEvent::special(keysym::SPACE, KeyModifiers::none())
                 } else {
                     KeyEvent::from_char(ch)
                 };
@@ -4106,25 +4072,13 @@ mod tests {
                 app_class: "firefox".into(),
                 app_title: "Chat".into(),
             });
-            assert_eq!(
-                type_str(&mut engine, &format!("XYZfuwu{}", confirm_key(mode))),
-                "XYZ 服务"
-            );
+            assert_eq!(type_str(&mut engine, "XYZfuwu "), "XYZ 服务");
             engine.ctx.line_buf.reset_line();
-            assert_eq!(
-                type_str(&mut engine, &format!("VSCodepeizhi{}", confirm_key(mode))),
-                "VSCode 配置"
-            );
+            assert_eq!(type_str(&mut engine, "VSCodepeizhi "), "VSCode 配置");
             engine.ctx.line_buf.reset_line();
-            assert_eq!(
-                type_str(&mut engine, &format!("macOSpeizhi{}", confirm_key(mode))),
-                "macOS 配置"
-            );
+            assert_eq!(type_str(&mut engine, "macOSpeizhi "), "macOS 配置");
             engine.ctx.line_buf.reset_line();
-            assert_eq!(
-                type_str(&mut engine, &format!("iOSkaifa{}", confirm_key(mode))),
-                "iOS 开发"
-            );
+            assert_eq!(type_str(&mut engine, "iOSkaifa "), "iOS 开发");
 
             // PascalCase identifiers and pure acronyms stay untouched English
             engine.ctx.line_buf.reset_line();
@@ -4145,10 +4099,7 @@ mod tests {
                 "0.1.1banben failed in {mode:?}: got `{ver_out}`"
             );
             engine.ctx.line_buf.reset_line();
-            let sentence_ver_out = type_str(
-                &mut engine,
-                &format!("woyongdeshi{} 0.1.1banben,", confirm_key(mode)),
-            );
+            let sentence_ver_out = type_str(&mut engine, "woyongdeshi  0.1.1banben,");
             assert!(
                 sentence_ver_out.contains("我用的是")
                     && sentence_ver_out.contains("0.1.1")
@@ -4493,16 +4444,13 @@ mod tests {
     }
 
     #[test]
-    fn badge_enter_accepts_the_preview_and_tab_selects_an_alternative() {
+    fn badge_space_accepts_the_preview_and_tab_selects_an_alternative() {
         let mut e = writing_engine(InputMode::StreamBadge);
         type_str(&mut e, "nihao");
         let preview = e.current_pinyin_badge().unwrap();
         assert_eq!(preview.raw, "nihao");
-        let enter = e.process_key(
-            &KeyEvent::special(keysym::RETURN, KeyModifiers::none()),
-            None,
-        );
-        assert!(matches!(enter, EngineAction::Commit {
+        let space = e.process_key(&KeyEvent::from_char(' '), None);
+        assert!(matches!(space, EngineAction::Commit {
             text, delete_before_chars: 5, hint: None, ..
         } if text == preview.preview));
         type_str(&mut e, "nihao");
@@ -4523,25 +4471,18 @@ mod tests {
     }
 
     #[test]
-    fn badge_preserves_literal_spaces_and_english_newlines() {
-        for expanded in [false, true] {
-            let mut e = writing_engine(InputMode::StreamBadge);
-            assert_eq!(type_str(&mut e, "nihao"), "nihao");
-            if expanded {
-                e.process_key(&KeyEvent::special(keysym::TAB, KeyModifiers::none()), None);
-            }
-            assert_eq!(type_str(&mut e, " "), " ");
-            assert!(e.active_raw().is_empty());
-            assert!(e.current_pinyin_badge().is_none());
-            assert_eq!(type_str(&mut e, "hello\n"), "hello\n");
-            type_str(&mut e, "nihao");
-            if expanded {
-                e.process_key(&KeyEvent::special(keysym::TAB, KeyModifiers::none()), None);
-            }
-            let enter = KeyEvent::special(keysym::KP_ENTER, KeyModifiers::none());
-            assert!(matches!(e.process_key(&enter, None),
-                EngineAction::Commit { text, delete_before_chars: 5, .. } if text == "你好"));
-        }
+    fn badge_keeps_enter_literal_and_space_selects_after_tab() {
+        let mut e = writing_engine(InputMode::StreamBadge);
+        assert_eq!(type_str(&mut e, "nihao\n"), "nihao\n");
+        assert!(e.current_pinyin_badge().is_none());
+        assert_eq!(type_str(&mut e, "hello "), "hello ");
+        type_str(&mut e, "nihao");
+        let key = |k| KeyEvent::special(k, KeyModifiers::none());
+        e.process_key(&key(keysym::TAB), None);
+        assert!(matches!(
+            e.process_key(&key(keysym::SPACE), None),
+            EngineAction::Commit { text, delete_before_chars: 5, .. } if text == "你好"
+        ));
     }
 
     #[test]
@@ -4595,7 +4536,7 @@ mod tests {
             result = e.process_key(&key(keysym::PAGE_DOWN), None);
         }
         assert!(seen.len() >= 550, "only {} candidates", seen.len());
-        let choice = e.process_key(&key(keysym::RETURN), None);
+        let choice = e.process_key(&key(keysym::SPACE), None);
         assert!(
             matches!(choice, EngineAction::Commit { text, delete_before_chars: 5, .. } if text == previous)
         );

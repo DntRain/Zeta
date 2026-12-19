@@ -1,7 +1,7 @@
 use super::{Candidate, CandidateLang, InputMode, PinyinBadge, ZetaEngine};
 
 impl ZetaEngine {
-    /// Reuse the same ranked candidate that Enter will commit.
+    /// Reuse the same ranked candidate that Space will commit.
     pub fn current_pinyin_badge(&self) -> Option<PinyinBadge> {
         if self.config.general.input_mode != InputMode::StreamBadge
             || self.stream_word.is_empty()
